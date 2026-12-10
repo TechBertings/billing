@@ -130,7 +130,11 @@ export default function ChartOfAccounts() {
 
   const [showGroupModal, setShowGroupModal] = useState(false);
   const [editingGroup, setEditingGroup] = useState(null);
-  const [groupForm, setGroupForm] = useState({ label: "", is_active: true, category: "income" });
+  const [groupForm, setGroupForm] = useState({
+    label: "",
+    is_active: true,
+    category: "income",
+  });
   const [deleteConfirmGroup, setDeleteConfirmGroup] = useState(null);
   const [savingGroup, setSavingGroup] = useState(false);
 
@@ -167,18 +171,17 @@ export default function ChartOfAccounts() {
   const importRef = useRef();
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-    const [taxTypes, setTaxTypes] = useState([]);
+  const [taxTypes, setTaxTypes] = useState([]);
 
-
-const emptyForm = {
-  code: "",
-  account_name: "",
-  is_active: true,
-  billing_mode: "flat",
-  tax_setup_id: "",
-  contribution_key: "",
-  due_day: "",
-};
+  const emptyForm = {
+    code: "",
+    account_name: "",
+    is_active: true,
+    billing_mode: "flat",
+    tax_setup_id: "",
+    contribution_key: "",
+    due_day: "",
+  };
   const [form, setForm] = useState(emptyForm);
 
   const activeGroup = groups.find((g) => g.id === activeGroupId) || null;
@@ -244,7 +247,9 @@ const emptyForm = {
     setLoading(true);
     const { data, error } = await supabase
       .from("chart_of_accounts")
-      .select("*, government_agencies(id, name), tax_setup(id, label, computation_type)")
+      .select(
+        "*, government_agencies(id, name), tax_setup(id, label, computation_type)",
+      )
       .eq("agency_id", activeAgencyId)
       .order("code", { ascending: true, nullsFirst: false });
     if (error) flash(`Error: ${error.message}`, "error");
@@ -252,7 +257,7 @@ const emptyForm = {
     setLoading(false);
   }, [activeAgencyId]);
 
-const fetchTaxTypes = useCallback(async () => {
+  const fetchTaxTypes = useCallback(async () => {
     const { data, error } = await supabase
       .from("tax_setup")
       .select("id, label, computation_type")
@@ -345,20 +350,20 @@ const fetchTaxTypes = useCallback(async () => {
     });
 
   // ── GROUP CRUD ───────────────────────────────────────────────────────────
-const openAddGroup = () => {
-  setEditingGroup(null);
-  setGroupForm({ label: "", is_active: true, category: "income" });
-  setShowGroupModal(true);
-};
-const openEditGroup = (g) => {
-  setEditingGroup(g);
-  setGroupForm({
-    label: g.label || "",
-    is_active: g.is_active,
-    category: g.category || "income",
-  });
-  setShowGroupModal(true);
-};
+  const openAddGroup = () => {
+    setEditingGroup(null);
+    setGroupForm({ label: "", is_active: true, category: "income" });
+    setShowGroupModal(true);
+  };
+  const openEditGroup = (g) => {
+    setEditingGroup(g);
+    setGroupForm({
+      label: g.label || "",
+      is_active: g.is_active,
+      category: g.category || "income",
+    });
+    setShowGroupModal(true);
+  };
 
   const handleSaveGroup = async () => {
     if (!groupForm.label.trim()) {
@@ -366,12 +371,12 @@ const openEditGroup = (g) => {
       return;
     }
     setSavingGroup(true);
- const payload = {
-  label: groupForm.label.trim(),
-  is_active: groupForm.is_active,
-  category: groupForm.category,
-  sort_order: editingGroup ? editingGroup.sort_order : groups.length,
-};
+    const payload = {
+      label: groupForm.label.trim(),
+      is_active: groupForm.is_active,
+      category: groupForm.category,
+      sort_order: editingGroup ? editingGroup.sort_order : groups.length,
+    };
     const { error } = editingGroup
       ? await supabase
           .from("fee_groups")
@@ -472,65 +477,65 @@ const openEditGroup = (g) => {
     setForm(emptyForm);
     setShowModal(true);
   };
-const openEdit = (a) => {
-  setEditing(a);
-  setForm({
-    code: a.code || "",
-    account_name: a.account_name || "",
-    is_active: a.is_active,
-    billing_mode: a.billing_mode || "flat",
-    tax_setup_id: a.tax_setup_id || "",
-    contribution_key: a.contribution_key || "",   
-    due_day: a.due_day || "",
-  });
-  setShowModal(true);
-};
-
-const handleSave = async () => {
-  if (!form.account_name.trim()) {
-    flash("Account name is required.", "error");
-    return;
-  }
-  if (!activeAgencyId) {
-    flash("Pick a group and agency first.", "error");
-    return;
-  }
-  if (form.billing_mode === "contribution" && !form.contribution_key) {
-    flash("Pick a contribution type to link.", "error");
-    return;
-  }
-  setSaving(true);
-  const payload = {
-    code: form.code.trim() || null,
-    agency_id: activeAgencyId,
-    agency: activeAgency?.name || "",
-    account_name: form.account_name.trim(),
-    is_active: form.is_active,
-    billing_mode: form.billing_mode || "flat",
-    tax_setup_id: form.tax_setup_id || null,
-    contribution_key:
-      form.billing_mode === "contribution"
-        ? form.contribution_key || null
-        : null,
-        due_day: form.due_day ? parseInt(form.due_day, 10) : null,
+  const openEdit = (a) => {
+    setEditing(a);
+    setForm({
+      code: a.code || "",
+      account_name: a.account_name || "",
+      is_active: a.is_active,
+      billing_mode: a.billing_mode || "flat",
+      tax_setup_id: a.tax_setup_id || "",
+      contribution_key: a.contribution_key || "",
+      due_day: a.due_day || "",
+    });
+    setShowModal(true);
   };
-  const { error } = editing
-    ? await supabase
-        .from("chart_of_accounts")
-        .update(payload)
-        .eq("id", editing.id)
-    : await supabase.from("chart_of_accounts").insert([payload]);
 
-  if (error) {
-    flash(`Error: ${error.message}`, "error");
+  const handleSave = async () => {
+    if (!form.account_name.trim()) {
+      flash("Account name is required.", "error");
+      return;
+    }
+    if (!activeAgencyId) {
+      flash("Pick a group and agency first.", "error");
+      return;
+    }
+    if (form.billing_mode === "contribution" && !form.contribution_key) {
+      flash("Pick a contribution type to link.", "error");
+      return;
+    }
+    setSaving(true);
+    const payload = {
+      code: form.code.trim() || null,
+      agency_id: activeAgencyId,
+      agency: activeAgency?.name || "",
+      account_name: form.account_name.trim(),
+      is_active: form.is_active,
+      billing_mode: form.billing_mode || "flat",
+      tax_setup_id: form.tax_setup_id || null,
+      contribution_key:
+        form.billing_mode === "contribution"
+          ? form.contribution_key || null
+          : null,
+      due_day: form.due_day ? parseInt(form.due_day, 10) : null,
+    };
+    const { error } = editing
+      ? await supabase
+          .from("chart_of_accounts")
+          .update(payload)
+          .eq("id", editing.id)
+      : await supabase.from("chart_of_accounts").insert([payload]);
+
+    if (error) {
+      flash(`Error: ${error.message}`, "error");
+      setSaving(false);
+      return;
+    }
+    flash(editing ? "✓ Account updated." : "✓ Account added.");
+    setShowModal(false);
+    fetchAccounts();
     setSaving(false);
-    return;
-  }
-  flash(editing ? "✓ Account updated." : "✓ Account added.");
-  setShowModal(false);
-  fetchAccounts();
-  setSaving(false);
-};
+  };
 
   const handleDelete = async (id) => {
     const { error } = await supabase
@@ -844,19 +849,21 @@ const handleSave = async () => {
                         : "bg-white text-gray-500 border border-gray-200 hover:border-gray-400"
                     }`}
                 >
-<FaLayerGroup size={11} /> {g.label}
-<span
-  className={`text-[8px] font-bold uppercase px-1.5 py-0.5 rounded-full ${
-    g.category === "remittance" ? "bg-amber-100 text-amber-700" : "bg-blue-100 text-blue-700"
-  }`}
->
-  {g.category === "remittance" ? "Remit" : "Income"}
-</span>
-{!g.is_active && (
-  <span className="text-[9px] font-bold uppercase opacity-70">
-    (inactive)
-  </span>
-)}
+                  <FaLayerGroup size={11} /> {g.label}
+                  <span
+                    className={`text-[8px] font-bold uppercase px-1.5 py-0.5 rounded-full ${
+                      g.category === "remittance"
+                        ? "bg-amber-100 text-amber-700"
+                        : "bg-blue-100 text-blue-700"
+                    }`}
+                  >
+                    {g.category === "remittance" ? "Remit" : "Income"}
+                  </span>
+                  {!g.is_active && (
+                    <span className="text-[9px] font-bold uppercase opacity-70">
+                      (inactive)
+                    </span>
+                  )}
                 </button>
                 <span className="absolute items-center hidden gap-1 -top-2 -right-2 group-hover/tab:flex">
                   <button
@@ -1173,29 +1180,26 @@ const handleSave = async () => {
                           {acct.is_active ? "Active" : "Inactive"}
                         </span>
                       </td>
-                  <td className="px-4 py-3">
-  <span
-    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-      acct.billing_mode === "schedule"
-        ? "bg-blue-100 text-blue-700"
-        : acct.billing_mode === "contribution"
-        ? "bg-purple-100 text-purple-700"
-        : "bg-gray-100 text-gray-500"
-    }`}
-  >
-    {acct.billing_mode === "schedule"
-      ? "Schedule"
-      : acct.billing_mode === "contribution"
-      ? "Contribution"
-      : "Flat"}
-  </span>
-</td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            acct.billing_mode === "schedule"
+                              ? "bg-blue-100 text-blue-700"
+                              : acct.billing_mode === "contribution"
+                                ? "bg-purple-100 text-purple-700"
+                                : "bg-gray-100 text-gray-500"
+                          }`}
+                        >
+                          {acct.billing_mode === "schedule"
+                            ? "Schedule"
+                            : acct.billing_mode === "contribution"
+                              ? "Contribution"
+                              : "Flat"}
+                        </span>
+                      </td>
 
                       <td className="px-4 py-3 text-right">
-                        <div
-                          className={`flex items-center justify-end gap-0.5 transition-opacity
-                          ${hoveredId === acct.id ? "opacity-100" : "opacity-0"}`}
-                        >
+                        <div className="flex items-center justify-end gap-0.5">
                           <button
                             onClick={() => openEdit(acct)}
                             className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition"
@@ -1205,7 +1209,7 @@ const handleSave = async () => {
                           </button>
                           <button
                             onClick={() => setDeleteConfirm(acct)}
-                            className="p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-lg transition"
+                            className="p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
                             title="Delete"
                           >
                             <FaTrash size={10} />
@@ -1283,39 +1287,42 @@ const handleSave = async () => {
               </button>
             </div>
             <div className="p-6 space-y-4">
-<div>
-  <label className="block text-xs font-semibold uppercase tracking-wide text-gray-400 mb-1.5">
-    Group Name <span className="text-red-400">*</span>
-  </label>
-  <input
-    type="text"
-    value={groupForm.label}
-    onChange={(e) =>
-      setGroupForm((p) => ({ ...p, label: e.target.value }))
-    }
-    placeholder="e.g. Fees"
-    className={inputCls}
-  />
-</div>
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wide text-gray-400 mb-1.5">
+                  Group Name <span className="text-red-400">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={groupForm.label}
+                  onChange={(e) =>
+                    setGroupForm((p) => ({ ...p, label: e.target.value }))
+                  }
+                  placeholder="e.g. Fees"
+                  className={inputCls}
+                />
+              </div>
 
-<div>
-  <label className="block text-xs font-semibold uppercase tracking-wide text-gray-400 mb-1.5">
-    Category <span className="text-red-400">*</span>
-  </label>
-  <select
-    value={groupForm.category}
-    onChange={(e) => setGroupForm((p) => ({ ...p, category: e.target.value }))}
-    className={selectCls}
-  >
-    <option value="income">Retainer Fee (Income)</option>
-    <option value="remittance">Gov't Remittance</option>
-  </select>
-  <p className="text-[10px] text-gray-300 mt-1">
-    Ito ang gagamitin para i-classify ang billing items sa payments (income vs remittance balance).
-  </p>
-</div>
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wide text-gray-400 mb-1.5">
+                  Category <span className="text-red-400">*</span>
+                </label>
+                <select
+                  value={groupForm.category}
+                  onChange={(e) =>
+                    setGroupForm((p) => ({ ...p, category: e.target.value }))
+                  }
+                  className={selectCls}
+                >
+                  <option value="income">Retainer Fee (Income)</option>
+                  <option value="remittance">Gov't Remittance</option>
+                </select>
+                <p className="text-[10px] text-gray-300 mt-1">
+                  Ito ang gagamitin para i-classify ang billing items sa
+                  payments (income vs remittance balance).
+                </p>
+              </div>
 
-<div className="flex items-center gap-3 pt-2 border-t border-gray-100">
+              <div className="flex items-center gap-3 pt-2 border-t border-gray-100">
                 <button
                   onClick={() =>
                     setGroupForm((p) => ({ ...p, is_active: !p.is_active }))
@@ -1567,51 +1574,67 @@ const handleSave = async () => {
                   className={inputCls}
                 />
               </div>
-<div>
-  <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1.5">
-    Billing Type
-  </label>
-  <select
-    value={form.billing_mode || "flat"}
-    onChange={(e) => setForm((p) => ({ ...p, billing_mode: e.target.value }))}
-    className={selectCls}
-  >
-    <option value="flat">Flat Amount (single input)</option>
-    <option value="schedule">Schedule (Year / Period / VAT breakdown)</option>
-    <option value="contribution">Government Contribution (from Employee Management)</option>
-  </select>
-  <p className="text-[10px] text-gray-300 mt-1">
-    "Schedule" shows a Year/Period/Net-of-VAT/VAT/WTAX table in Batch Billing instead of a plain amount box.
-  </p>
-</div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1.5">
+                  Billing Type
+                </label>
+                <select
+                  value={form.billing_mode || "flat"}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, billing_mode: e.target.value }))
+                  }
+                  className={selectCls}
+                >
+                  <option value="flat">Flat Amount (single input)</option>
+                  <option value="schedule">
+                    Schedule (Year / Period / VAT breakdown)
+                  </option>
+                  <option value="contribution">
+                    Government Contribution (from Employee Management)
+                  </option>
+                </select>
+                <p className="text-[10px] text-gray-300 mt-1">
+                  "Schedule" shows a Year/Period/Net-of-VAT/VAT/WTAX table in
+                  Batch Billing instead of a plain amount box.
+                </p>
+              </div>
               <div>
                 {activeGroup?.category === "remittance" && (
-  <div>
-    <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1.5">
-      Remittance Due Day{" "}
-      <span className="font-normal text-gray-300 normal-case">(optional)</span>
-    </label>
-    <input
-      type="number"
-      min="1"
-      max="31"
-      value={form.due_day || ""}
-      onChange={(e) => setForm((p) => ({ ...p, due_day: e.target.value }))}
-      placeholder="e.g. 28"
-      className={inputCls}
-    />
-    <p className="text-[10px] text-gray-300 mt-1">
-      Araw ng buwan ng deadline. Lalabas sa ilalim ng column sa Remittances report.
-    </p>
-  </div>
-)}
+                  <div>
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1.5">
+                      Remittance Due Day{" "}
+                      <span className="font-normal text-gray-300 normal-case">
+                        (optional)
+                      </span>
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="31"
+                      value={form.due_day || ""}
+                      onChange={(e) =>
+                        setForm((p) => ({ ...p, due_day: e.target.value }))
+                      }
+                      placeholder="e.g. 28"
+                      className={inputCls}
+                    />
+                    <p className="text-[10px] text-gray-300 mt-1">
+                      Araw ng buwan ng deadline. Lalabas sa ilalim ng column sa
+                      Remittances report.
+                    </p>
+                  </div>
+                )}
                 <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1.5">
                   Link to Tax Type{" "}
-                  <span className="font-normal text-gray-300 normal-case">(optional)</span>
+                  <span className="font-normal text-gray-300 normal-case">
+                    (optional)
+                  </span>
                 </label>
                 <select
                   value={form.tax_setup_id || ""}
-                  onChange={(e) => setForm((p) => ({ ...p, tax_setup_id: e.target.value }))}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, tax_setup_id: e.target.value }))
+                  }
                   className={selectCls}
                 >
                   <option value="">— None —</option>
@@ -1622,11 +1645,11 @@ const handleSave = async () => {
                   ))}
                 </select>
                 <p className="text-[10px] text-gray-300 mt-1">
-                  Pulls computation rules from Tax Setup instead of re-typing them here.
+                  Pulls computation rules from Tax Setup instead of re-typing
+                  them here.
                 </p>
               </div>
-              <div className="flex items-center gap-3 pt-1 border-t border-gray-50">
-</div>
+              <div className="flex items-center gap-3 pt-1 border-t border-gray-50"></div>
               <div className="flex items-center gap-3 pt-1 border-t border-gray-50">
                 <button
                   onClick={() =>
@@ -1638,30 +1661,41 @@ const handleSave = async () => {
                     className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow-sm transition-transform ${form.is_active ? "translate-x-4" : ""}`}
                   />
                 </button>
-{form.billing_mode === "contribution" && (
-  <div>
-    <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1.5">
-      Link to Contribution Type{" "}
-      <span className="font-normal tracking-normal text-red-400 normal-case">*</span>
-    </label>
-    <select
-      value={form.contribution_key || ""}
-      onChange={(e) => setForm((p) => ({ ...p, contribution_key: e.target.value }))}
-      className={selectCls}
-    >
-      <option value="">— Select —</option>
-      <option value="sss_total">SSS Total</option>
-      <option value="phic_total">PHIC Total</option>
-      <option value="hdmf_total">HDMF Total</option>
-      <option value="sss_loan">SSS Loan</option>
-      <option value="pagibig_loan">Pag-IBIG Loan</option>
-    </select>
-    <p className="text-[10px] text-gray-300 mt-1">
-      Kukunin ang amount galing sa Employee Management (per-client total), hindi na manual typing sa Batch Billing.
-    </p>
-  </div>
-)}
-                  <span className="text-xs text-gray-500">{form.is_active ? "Active" : "Inactive"}</span>
+                {form.billing_mode === "contribution" && (
+                  <div>
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1.5">
+                      Link to Contribution Type{" "}
+                      <span className="font-normal tracking-normal text-red-400 normal-case">
+                        *
+                      </span>
+                    </label>
+                    <select
+                      value={form.contribution_key || ""}
+                      onChange={(e) =>
+                        setForm((p) => ({
+                          ...p,
+                          contribution_key: e.target.value,
+                        }))
+                      }
+                      className={selectCls}
+                    >
+                      <option value="">— Select —</option>
+                      <option value="sss_total">SSS Total</option>
+                      <option value="phic_total">PHIC Total</option>
+                      <option value="hdmf_total">HDMF Total</option>
+                      <option value="sss_loan">SSS Loan</option>
+                      <option value="pagibig_loan">Pag-IBIG Loan</option>
+                    </select>
+                    <p className="text-[10px] text-gray-300 mt-1">
+                      Kukunin ang amount galing sa Employee Management
+                      (per-client total), hindi na manual typing sa Batch
+                      Billing.
+                    </p>
+                  </div>
+                )}
+                <span className="text-xs text-gray-500">
+                  {form.is_active ? "Active" : "Inactive"}
+                </span>
               </div>
             </div>
             <div className="flex gap-2 px-6 py-4 border-t border-gray-50 bg-gray-50/50">

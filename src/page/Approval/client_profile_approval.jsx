@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
-    import { FaCheck, FaTimes, FaEye, FaClock, FaSearch } from 'react-icons/fa';
+        import { FaCheck, FaTimes, FaEye, FaClock, FaSearch, FaSync } from 'react-icons/fa';
     import { supabase } from '../../lib/supabaseClient';
-    import { useApprovalPermission } from '../../hooks/approval_permission';
+      import { useApprovalPermission } from '../../hooks/approval_permission';
+    import PageHeader, { HeaderButton } from '../../components/page_header';
+    import { Sk } from '../../components/skeleton';
 
 
     const BADGE = {
@@ -110,11 +112,24 @@ import React, { useState, useEffect } from 'react';
     return (
         <div className="min-h-screen bg-slate-50">
 
-        {/* Header */}
-        <div className="px-6 py-5 bg-white border-b border-slate-200">
-            <h1 className="text-xl font-bold text-slate-900">Approvals Management</h1>
-            <p className="text-sm text-slate-500 mt-0.5">Review and manage client profile submissions</p>
-        </div>
+              <PageHeader
+            eyebrow="Approvals"
+            title="Approvals Management"
+            subtitle="Review and manage client profile submissions."
+            loading={loading}
+            stats={[
+                { label: 'Pending', value: clients.filter(c => (c.approval_status || '').toLowerCase() === 'pending').length.toLocaleString() },
+                { label: 'Shown', value: filtered.length.toLocaleString() },
+            ]}
+        >
+            <HeaderButton
+                icon={<FaSync size={12} className={loading ? 'animate-spin' : ''} />}
+                onClick={fetchClients}
+                disabled={loading}
+            >
+                Refresh
+            </HeaderButton>
+        </PageHeader>
 
         <div className="p-6 space-y-4">
 
@@ -186,10 +201,22 @@ import React, { useState, useEffect } from 'react';
                     </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                    {loading ? (
-                    <tr><td colSpan={8} className="py-16 text-sm text-center text-slate-400">Loading…</td></tr>
+                                   {loading ? (
+                    Array.from({ length: 8 }, (_, i) => (
+                        <tr key={i}>
+                            <td className="px-4 py-3.5"><Sk className="w-20 h-5 rounded-full" /></td>
+                            <td className="px-4 py-3.5"><Sk className="w-40 h-3" /></td>
+                            <td className="px-4 py-3.5"><Sk className="w-20 h-3" /></td>
+                            <td className="px-4 py-3.5"><Sk className="w-24 h-3" /></td>
+                            <td className="px-4 py-3.5"><Sk className="w-24 h-3" /></td>
+                            <td className="px-4 py-3.5"><Sk className="w-28 h-3" /></td>
+                            <td className="px-4 py-3.5"><Sk className="w-16 h-3" /></td>
+                            <td className="px-4 py-3.5"><Sk className="w-24 h-3" /></td>
+                            <td className="px-4 py-3.5"><Sk className="w-24 h-7 mx-auto rounded-lg" /></td>
+                        </tr>
+                    ))
                     ) : paginated.length === 0 ? (
-                    <tr><td colSpan={8} className="py-16 text-sm text-center text-slate-400">No records found.</td></tr>
+                    <tr><td colSpan={9} className="py-16 text-sm text-center text-slate-400">No records found.</td></tr>
                     ) : paginated.map(client => (
                     <tr key={client.id} className="transition hover:bg-slate-50">
                         <td className="px-4 py-3.5">

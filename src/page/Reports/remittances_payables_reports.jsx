@@ -161,6 +161,23 @@ async function fetchAll(buildQuery) {
 const inputCls =
   "px-3 py-2 text-sm border border-gray-200 rounded-md focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-100 bg-white";
 
+const Sk = ({ className = "", style }) => (
+  <div className={`dash-shimmer rounded ${className}`} style={style} />
+);
+
+const ShimmerStyle = () => (
+  <style>{`
+    @keyframes dashShimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+    .dash-shimmer {
+      background: #e9edf1;
+      background-image: linear-gradient(90deg, #e9edf1 0px, #f6f8fa 80px, #e9edf1 160px);
+      background-size: 800px 100%;
+      background-repeat: no-repeat;
+      animation: dashShimmer 1.4s linear infinite;
+    }
+  `}</style>
+);
+
 // Remittance deadlines fall in the month AFTER the month being viewed
 // (e.g. January collection -> due 02/28). Change to 0 if yours fall in the same month.
 const DUE_MONTH_OFFSET = 1;
@@ -997,107 +1014,80 @@ useEffect(() => {
   );
 
   return (
-    <div className="min-h-screen bg-gray-50 print:bg-white print:min-h-0">
-      {/* TOP BAR */}
-      <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-3.5 bg-white border-b border-gray-200 print:hidden">
+ <div className="min-h-screen bg-gray-50 print:bg-white print:min-h-0">
+  <ShimmerStyle />
+
+  {/* HEADER */}
+  <div className="px-6 pt-6 print:hidden">
+    <div
+      className="relative overflow-hidden rounded-2xl"
+      style={{ background: "linear-gradient(120deg, #14240a 0%, #2a4a0c 55%, #4d7c0f 130%)" }}
+    >
+      <div className="absolute rounded-full -right-10 -top-16 w-64 h-64 opacity-[0.07] bg-white" />
+      <div className="absolute rounded-full right-40 -bottom-24 w-56 h-56 opacity-[0.05] bg-white" />
+
+      <div className="relative flex flex-wrap items-center justify-between gap-4 px-6 py-5">
         <div>
-          <h1 className="text-base font-semibold text-gray-800">
+          <p className="text-[11px] font-semibold tracking-widest uppercase text-white/50">Reports</p>
+          <h1 className="mt-1 text-2xl font-semibold leading-tight text-white">
             Remittances &amp; Client Payables
           </h1>
+          <p className="text-sm text-white/60 mt-0.5">
+            Government remittances collected, remitted and still on hand per client.
+          </p>
         </div>
-        <div className="flex items-center gap-2">
-          <div className="flex overflow-hidden border border-gray-200 rounded-md">
-            {[
-              ["payable", "Payable"],
-              ["paid", "Remitted"],
-            ].map(([v, label]) => (
-              <button
-                key={v}
-                onClick={() => setAcctMode(v)}
-                className={`px-3 py-2 text-sm font-medium transition ${
-                  acctMode === v ? "text-white" : "text-gray-600 bg-white hover:bg-gray-50"
-                }`}
-                style={acctMode === v ? { background: GREEN } : undefined}
-              >
-                {label}
-              </button>
-            ))}
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="px-4 py-2 border rounded-xl bg-white/10 border-white/10 backdrop-blur">
+            <p className="text-[11px] font-medium text-white/60">Contri funds</p>
+            {loading ? (
+              <Sk className="h-6 mt-0.5 w-28 !bg-white/20 !bg-none" />
+            ) : (
+              <p className="font-mono text-lg font-semibold text-white">₱{fmt(summary.contri)}</p>
+            )}
+          </div>
+          <div className="px-4 py-2 border rounded-xl bg-white/10 border-white/10 backdrop-blur">
+            <p className="text-[11px] font-medium text-white/60">Total COH</p>
+            {loading ? (
+              <Sk className="h-6 mt-0.5 w-28 !bg-white/20 !bg-none" />
+            ) : (
+              <p className="font-mono text-lg font-semibold text-white">₱{fmt(summary.coh)}</p>
+            )}
           </div>
 
-          <select
-            value={view}
-            onChange={(e) => setView(e.target.value)}
-            className={inputCls}
-          >
-            <option value="all">All time</option>
-            <option value="year">Year</option>
-            <option value="month">Month</option>
-          </select>
-        {view === "all" ? null : view === "month" ? (
-  <select
-    value={month}
-    onChange={(e) => setMonth(e.target.value)}
-    disabled={availableMonths.length === 0}
-    className={inputCls}
-  >
-    {availableMonths.length === 0 && <option value={month}>No data</option>}
-    {availableMonths.map((m) => (
-      <option key={m} value={m}>
-        {monthLabel(m)}
-      </option>
-    ))}
-  </select>
-) : (
-  <select
-    value={year}
-    onChange={(e) => setYear(e.target.value)}
-    disabled={yearOptions.length === 0}
-    className={inputCls}
-  >
-    {yearOptions.length === 0 && <option value={year}>No data</option>}
-    {yearOptions.map((y) => (
-      <option key={y} value={y}>
-        {y}
-      </option>
-    ))}
-  </select>
-)}
-
           <button
-          onClick={() => {
-  load();
-  loadAvailable();
-}}
+            onClick={() => { load(); loadAvailable(); }}
             disabled={loading}
-            className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-gray-600 border border-gray-200 rounded-md hover:bg-gray-50 disabled:opacity-50"
+            className="flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white transition border rounded-md bg-white/10 border-white/20 hover:bg-white/20 disabled:opacity-50"
           >
-            <FaSync size={11} className={loading ? "animate-spin" : ""} />
-            Refresh
+            <FaSync size={12} className={loading ? "animate-spin" : ""} /> Refresh
           </button>
           <button
             onClick={exportExcel}
             disabled={exportDisabled}
-            className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-white transition rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40"
+            className="flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white transition border rounded-md bg-white/10 border-white/20 hover:bg-white/20 disabled:opacity-40"
           >
-            <FaFileExcel size={11} /> Excel
+            <FaFileExcel size={12} /> Excel
           </button>
           <button
             onClick={exportPDF}
             disabled={exportDisabled || pdfBusy}
-            className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-white transition bg-red-600 rounded-md hover:bg-red-700 disabled:opacity-40"
+            className="flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white transition border rounded-md bg-white/10 border-white/20 hover:bg-white/20 disabled:opacity-40"
           >
-            <FaFilePdf size={11} /> {pdfBusy ? "Generating..." : "PDF"}
+            <FaFilePdf size={12} /> {pdfBusy ? "Generating..." : "PDF"}
           </button>
           <button
             onClick={() => window.print()}
             disabled={exportDisabled}
-            className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-white transition rounded-md disabled:opacity-40"
-            style={{ background: GREEN }}
+            className="flex items-center gap-2 px-5 py-2.5 text-sm font-semibold transition bg-white rounded-md hover:bg-gray-100 disabled:opacity-40"
+            style={{ color: "#14240a" }}
           >
-            <FaPrint size={11} /> Print
+            <FaPrint size={12} /> Print
           </button>
         </div>
       </div>
+    </div>
+  </div>
 
       {/* SCREEN CONTENT */}
       <div className="px-6 py-6 space-y-5 print:hidden">
@@ -1114,8 +1104,63 @@ useEffect(() => {
         )}
 
         {/* CLIENT FILTERS */}
-        <div className="flex flex-wrap items-center gap-3 p-4 bg-white border border-gray-200 rounded-lg">
-          <div className="relative w-72">
+{/* CLIENT FILTERS */}
+<div className="flex flex-wrap items-center gap-3 p-4 bg-white border border-gray-200 rounded-lg">
+  <div className="flex overflow-hidden border border-gray-200 rounded-md">
+    {[
+      ["payable", "Payable"],
+      ["paid", "Remitted"],
+    ].map(([v, label]) => (
+      <button
+        key={v}
+        onClick={() => setAcctMode(v)}
+        className={`px-3 py-2 text-sm font-medium transition ${
+          acctMode === v ? "text-white" : "text-gray-600 bg-white hover:bg-gray-50"
+        }`}
+        style={acctMode === v ? { background: GREEN } : undefined}
+      >
+        {label}
+      </button>
+    ))}
+  </div>
+
+  <select value={view} onChange={(e) => setView(e.target.value)} className={inputCls}>
+    <option value="all">All time</option>
+    <option value="year">Year</option>
+    <option value="month">Month</option>
+  </select>
+
+  {view === "all" ? null : view === "month" ? (
+    <select
+      value={month}
+      onChange={(e) => setMonth(e.target.value)}
+      disabled={availableMonths.length === 0}
+      className={inputCls}
+    >
+      {availableMonths.length === 0 && <option value={month}>No data</option>}
+      {availableMonths.map((m) => (
+        <option key={m} value={m}>
+          {monthLabel(m)}
+        </option>
+      ))}
+    </select>
+  ) : (
+    <select
+      value={year}
+      onChange={(e) => setYear(e.target.value)}
+      disabled={yearOptions.length === 0}
+      className={inputCls}
+    >
+      {yearOptions.length === 0 && <option value={year}>No data</option>}
+      {yearOptions.map((y) => (
+        <option key={y} value={y}>
+          {y}
+        </option>
+      ))}
+    </select>
+  )}
+
+  <div className="relative w-72">
             <FaSearch
               className="absolute text-gray-300 -translate-y-1/2 left-3 top-1/2"
               size={12}
@@ -1374,13 +1419,15 @@ useEffect(() => {
                 )}
               </thead>
               <tbody className="divide-y divide-gray-50">
-                {loading && (
-                  <tr>
-                    <td colSpan={totalCols} className="py-10 text-center text-gray-400">
-                      Loading...
-                    </td>
-                  </tr>
-                )}
+       {loading &&
+  Array.from({ length: 6 }, (_, i) => (
+    <tr key={i}>
+      <td className="sticky left-0 px-4 py-3 bg-white"><Sk className="h-3 w-44" /></td>
+      {Array.from({ length: totalCols - 1 }, (_, j) => (
+        <td key={j} className="px-3 py-3"><Sk className="w-16 h-3 ml-auto" /></td>
+      ))}
+    </tr>
+  ))} 
                 {!loading && rows.length === 0 && (
                   <tr>
                     <td colSpan={totalCols} className="py-10 text-center text-gray-400">

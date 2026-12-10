@@ -2,6 +2,8 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import DateRangePicker from "../../components/date_range_picker";
 import { fmtDate, presetRange } from "../../utils/data_range";
 import { supabase } from "../../lib/supabaseClient";
+import PageHeader from "../../components/page_header";
+import { Sk } from "../../components/skeleton";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import {
@@ -237,8 +239,11 @@ function SummaryCard({ label, value, accent, hint }) {
 
 function LoadingRow() {
   return (
-    <div className="flex items-center justify-center gap-2 py-10 text-sm text-gray-400">
-      <FaSpinner className="animate-spin" size={13} /> Loading...
+    <div className="p-4 space-y-3 bg-white border border-gray-200 rounded-lg">
+      <Sk className="w-full h-4" />
+      {["w-full", "w-11/12", "w-full", "w-10/12", "w-full", "w-9/12"].map((w, i) => (
+        <Sk key={i} className={`h-3 ${w}`} />
+      ))}
     </div>
   );
 }
@@ -1923,62 +1928,84 @@ const [activeTab, setActiveTab] = useState("collections");
 
 const tabMeta = TABS.find((t) => t.key === activeTab);
 
-return (
+  return (
     <div className="min-h-screen bg-gray-50 print:bg-white">
-      <div className="sticky top-0 z-10 px-6 py-4 bg-white border-b border-gray-200 print:hidden">
-        <div className="flex items-center gap-3 mb-3">
-          <div className="flex items-center justify-center rounded-full w-9 h-9" style={{ background: "#e8f5ec" }}>
-            <FaChartLine size={14} style={{ color: GREEN }} />
+      <PageHeader
+        eyebrow="Reports"
+        title="Financial Reports"
+        subtitle={tabMeta?.label}
+      />
+
+      <div className="px-6 pt-5 print:hidden">
+        <div className="px-5 py-4 bg-white border border-gray-200 rounded-lg">
+          <div className="flex flex-wrap items-end gap-3">
+            {tabMeta?.needsMonth && (
+              <div>
+                <label className={labelCls}>Month</label>
+                <select
+                  value={month}
+                  onChange={(e) => setMonth(Number(e.target.value))}
+                  className={`${inputCls} w-40`}
+                >
+                  {MONTHS.map((m, i) => (
+                    <option key={m} value={i + 1}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {tabMeta?.needsRange && (
+              <DateRangePicker
+                from={dateFrom}
+                to={dateTo}
+                onChange={(f, t) => {
+                  setDateFrom(f);
+                  setDateTo(t);
+                }}
+              />
+            )}
+
+            {!tabMeta?.hideYear && (
+              <div>
+                <label className={labelCls}>Year</label>
+                <input
+                  type="number"
+                  value={year}
+                  onChange={(e) => setYear(Number(e.target.value))}
+                  className={`${inputCls} w-24`}
+                />
+              </div>
+            )}
           </div>
-          <h1 className="text-sm font-semibold text-gray-800">Financial Reports</h1>
-        </div>
 
-        <div className="flex flex-wrap items-end gap-3">
-      {tabMeta?.needsMonth && (
-  <div>
-    <label className={labelCls}>Month</label>
-    <select value={month} onChange={(e) => setMonth(Number(e.target.value))} className={`${inputCls} w-40`}>
-      {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-    </select>
-  </div>
-)}
-{tabMeta?.needsRange && (
-  <DateRangePicker
-    from={dateFrom}
-    to={dateTo}
-    onChange={(f, t) => {
-      setDateFrom(f);
-      setDateTo(t);
-    }}
-  />
-)}
-{!tabMeta?.hideYear && (
-            <div>
-              <label className={labelCls}>Year</label>
-              <input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} className={`${inputCls} w-24`} />
-            </div>
-          )}
-        </div>
-
-        <div className="flex gap-1 mt-4 overflow-x-auto border-b border-gray-100">
-          {TABS.map((t) => (
-            <button
-              key={t.key}
-              onClick={() => setActiveTab(t.key)}
-              className={`flex items-center gap-2 px-4 py-2 text-xs font-medium border-b-2 whitespace-nowrap transition ${
-                activeTab === t.key ? "border-current" : "border-transparent text-gray-400 hover:text-gray-600"
-              }`}
-              style={activeTab === t.key ? { color: GREEN, borderColor: GREEN } : {}}
-            >
-              {t.icon} {t.label}
-            </button>
-          ))}
+          <div className="flex gap-1 mt-4 overflow-x-auto border-b border-gray-100">
+            {TABS.map((t) => (
+              <button
+                key={t.key}
+                onClick={() => setActiveTab(t.key)}
+                className={`flex items-center gap-2 px-4 py-2 text-xs font-medium border-b-2 whitespace-nowrap transition ${
+                  activeTab === t.key
+                    ? "border-current"
+                    : "border-transparent text-gray-400 hover:text-gray-600"
+                }`}
+                style={activeTab === t.key ? { color: GREEN, borderColor: GREEN } : {}}
+              >
+                {t.icon} {t.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
       <div className="p-6 print:p-0">
-        {activeTab === "collections" && <CollectionsReport dateFrom={dateFrom} dateTo={dateTo} />}
-        {activeTab === "bank" && <BankReconciliationSummary dateFrom={dateFrom} dateTo={dateTo} />}
+        {activeTab === "collections" && (
+          <CollectionsReport dateFrom={dateFrom} dateTo={dateTo} />
+        )}
+        {activeTab === "bank" && (
+          <BankReconciliationSummary dateFrom={dateFrom} dateTo={dateTo} />
+        )}
         {activeTab === "revenue" && <RevenueSummary year={year} />}
         {activeTab === "aging" && <AgingSummary />}
       </div>

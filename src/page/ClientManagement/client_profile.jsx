@@ -248,10 +248,39 @@ setDropdowns({
     );
   };
 
-  const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+ const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
+const BUSINESS_REG_STEP = 2; // step kung nasaan ang Business Registration field
+const PERMIT_STEP = 3;       // step kung nasaan ang date_of_expiration  ← NEW
 
-  const BUSINESS_REG_STEP = 2; // step kung nasaan ang Business Registration field
+// ← NEW: returns error string, o null kung OK
+const validatePermitDates = () => {
+  const exp = formData.date_of_expiration;
+  if (!exp) return null; // optional field
+
+  const expDate = new Date(exp + "T00:00:00");
+  if (isNaN(expDate.getTime())) return "Date of Expiration is not a valid date.";
+
+  if (formData.date_of_incorporation) {
+    const inc = new Date(formData.date_of_incorporation + "T00:00:00");
+    if (expDate <= inc) return "Date of Expiration must be later than the Date of Incorporation.";
+  }
+  if (expDate.getFullYear() > new Date().getFullYear() + 20) {
+    return "Date of Expiration looks too far ahead. Please double-check the year.";
+  }
+  return null;
+};
+
+// ← NEW: hindi nagba-block, kinukumpirma lang kapag expired na
+const confirmIfExpired = () => {
+  const exp = formData.date_of_expiration;
+  if (!exp) return true;
+  const today = new Date(new Date().toDateString());
+  if (new Date(exp + "T00:00:00") < today) {
+    return window.confirm("This permit is already expired. Do you still want to continue?");
+  }
+  return true;
+};  
 
 const goToStep = (target) => {
   if (target > BUSINESS_REG_STEP && !formData.business_registration) {
@@ -260,16 +289,36 @@ const goToStep = (target) => {
     setStep(BUSINESS_REG_STEP);
     return;
   }
+
+  // ← NEW: validate permit dates kapag aalis sa Step 3 papunta sa mas mataas na step
+  if (step === PERMIT_STEP && target > PERMIT_STEP) {
+    const permitErr = validatePermitDates();
+    if (permitErr) {
+      setMessage(`❌ ${permitErr}`);
+      setMessageType("error");
+      return;
+    }
+    if (!confirmIfExpired()) return;
+  }
+
   setMessage("");
   setStep(target);
 };
 
   // ─── SUBMIT ─────────────────────────────────────────────────────────────────
  const handleSubmit = async () => {
-  if (!formData.business_registration) {
+   if (!formData.business_registration) {
     setMessage("❌ Business Registration is required.");
     setMessageType("error");
     setStep(BUSINESS_REG_STEP);
+    return;
+  }
+  // ← NEW
+  const permitErr = validatePermitDates();
+  if (permitErr) {
+    setMessage(`❌ ${permitErr}`);
+    setMessageType("error");
+    setStep(PERMIT_STEP);
     return;
   }
   if (!formData.email_address || !formData.email_address.trim()) {
@@ -364,8 +413,9 @@ const goToStep = (target) => {
       case 1: return <Step1CoverageStatus formData={formData} handleChange={handleChange} dropdowns={dropdowns} ddLoading={ddLoading} />;
       case 2: return <Step2BusinessInfo   formData={formData} handleChange={handleChange} dropdowns={dropdowns} ddLoading={ddLoading} />;
       case 3: return <Step3TaxRegistration formData={formData} handleChange={handleChange} />;
-case 4: return <Step4AddressLocation formData={formData} handleChange={handleChange} setFormData={setFormData} mapInput={mapInput} setMapInput={setMapInput} mapQuery={mapQuery} setMapQuery={setMapQuery} />;      case 5: return <Step5OwnerDetails   formData={formData} handleChange={handleChange} setFormData={setFormData} />;
-      case 6: return <Step6ContactInfo    formData={formData} handleChange={handleChange} />;
+      case 4: return <Step4AddressLocation formData={formData} handleChange={handleChange} setFormData={setFormData} mapInput={mapInput} setMapInput={setMapInput} mapQuery={mapQuery} setMapQuery={setMapQuery} />;
+      case 5: return <Step5OwnerDetails   formData={formData} handleChange={handleChange} setFormData={setFormData} />;    
+        case 6: return <Step6ContactInfo    formData={formData} handleChange={handleChange} />;
       default: return null;
     }
   };
@@ -376,33 +426,47 @@ case 4: return <Step4AddressLocation formData={formData} handleChange={handleCha
   return (
     <div className="min-h-screen bg-slate-50">
       <div className="w-full px-6 py-8 mx-auto max-w-none lg:px-12">
-        {/* Header */}
-        <div className="pb-5 mb-8 border-b border-slate-200">
-          <p className="text-[11px] font-semibold tracking-widest text-slate-400 uppercase mb-1">
-            Client Onboarding
-          </p>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Client Profile</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            {mode === "single"
-              ? "Complete all steps to submit client information for approval"
-              : "Add many clients at once from Excel, or export your client list"}
-          </p>
+            {/* Header */}
+        <div
+          className="relative mb-8 overflow-hidden rounded-2xl"
+          style={{
+            background: "linear-gradient(120deg, #14240a 0%, #2a4a0c 55%, #4d7c0f 130%)",
+          }}
+        >
+          <div className="absolute rounded-full -right-10 -top-16 w-64 h-64 opacity-[0.07] bg-white" />
+          <div className="absolute rounded-full right-40 -bottom-24 w-56 h-56 opacity-[0.05] bg-white" />
 
-          {/* NEW: mode toggle */}
-          <div className="flex gap-2 mt-4">
-            {[["single", "Add one client"], ["bulk", "Import / Export"]].map(([k, label]) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setMode(k)}
-                className={`px-4 py-2 text-sm font-medium rounded-md border transition
-                  ${mode === k
-                    ? "bg-teal-700 border-teal-700 text-white"
-                    : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"}`}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="relative flex flex-wrap items-center justify-between gap-4 px-6 py-5">
+            <div>
+              <p className="text-[11px] font-semibold tracking-widest uppercase text-white/50">
+                Client Onboarding
+              </p>
+              <h1 className="mt-1 text-2xl font-semibold leading-tight text-white">
+                Client Profile
+              </h1>
+              <p className="text-sm text-white/60 mt-0.5">
+                {mode === "single"
+                  ? "Complete all steps to submit client information for approval"
+                  : "Add many clients at once from Excel, or export your client list"}
+              </p>
+            </div>
+
+            {/* mode toggle */}
+            <div className="flex gap-1 p-1 border rounded-lg bg-white/10 border-white/10 backdrop-blur">
+              {[["single", "Add one client"], ["bulk", "Import / Export"]].map(([k, label]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setMode(k)}
+                  className={`px-4 py-2 text-sm font-medium rounded-md transition
+                    ${mode === k
+                      ? "bg-white text-[#14240a] font-semibold"
+                      : "text-white/70 hover:bg-white/10 hover:text-white"}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 

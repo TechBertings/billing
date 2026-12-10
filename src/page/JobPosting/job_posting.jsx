@@ -10,13 +10,15 @@ import {
   FaClock,
   FaExclamationTriangle,
   FaExternalLinkAlt,
-  FaUser,
   FaCheck,
   FaUndo,
   FaHourglassHalf,
   FaEye,
   FaChevronLeft,
   FaChevronRight,
+  FaRegCalendarAlt,
+  FaInbox,
+  FaPaperclip,
 } from "react-icons/fa";
 import Swal from "sweetalert2";
 import { supabase, userAPI, notificationAPI } from "../../lib/supabaseClient";
@@ -24,8 +26,14 @@ import { setActiveTask } from "../../lib/task_completion";
 import { useApprovalPermission } from "../../hooks/approval_permission";
 
 // ─── CONFIG ──────────────────────────────────────────────────────────────────
-// Plain monochrome theme: black, white, and gray only
-const ACCENT = "#111111";
+// Same palette as Dashboard
+const INK = "#14240a";
+const PRIMARY = "#4d7c0f";
+const TINT = "#f1f6e7";
+const RED = "#dc2626";
+const ACCENT = INK;
+const HATCH_GREEN =
+  "repeating-linear-gradient(135deg, #4d7c0f 0, #4d7c0f 3px, #5f9014 3px, #5f9014 6px)";
 
 const TASK_TYPES = [
   { value: "create_billing", label: "Create Billing", page: "CreateBilling" },
@@ -35,29 +43,32 @@ const TASK_TYPES = [
 ];
 
 const PRIORITIES = [
-  { value: "low", label: "Low", cls: "bg-gray-100 text-gray-500 border border-gray-200" },
-  { value: "normal", label: "Normal", cls: "bg-white text-gray-700 border border-gray-300" },
-  { value: "high", label: "High", cls: "bg-black text-white border border-black" },
+  { value: "low", label: "Low", cls: "bg-slate-100 text-slate-500 border border-slate-200" },
+  { value: "normal", label: "Normal", cls: "bg-white text-slate-700 border border-slate-300" },
+  { value: "high", label: "High", cls: "bg-[#14240a] text-white border border-[#14240a]" },
 ];
 
 const STATUSES = [
-  { value: "pending", label: "Pending", cls: "bg-white text-gray-600 border border-gray-300" },
-  { value: "in_progress", label: "In Progress", cls: "bg-gray-200 text-gray-800 border border-gray-200" },
-  { value: "for_review", label: "For Review", cls: "bg-gray-700 text-white border border-gray-700" },
-  { value: "done", label: "Done", cls: "bg-black text-white border border-black" },
+  { value: "pending", label: "Pending", cls: "bg-slate-100 text-slate-600 border border-slate-200" },
+  { value: "in_progress", label: "In Progress", cls: "bg-sky-50 text-sky-700 border border-sky-200" },
+  { value: "for_review", label: "For Review", cls: "bg-amber-50 text-amber-700 border border-amber-200" },
+  { value: "done", label: "Done", cls: "bg-[#f1f6e7] text-[#4d7c0f] border border-[#d9e8bd]" },
 ];
 
-const inputCls =
-  "w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:outline-none focus:border-black focus:ring-1 focus:ring-gray-300 bg-white transition";
-const labelCls = "block text-xs font-medium text-gray-500 mb-1";
+const CARD = "bg-white border border-slate-200/70 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04),0_4px_16px_-6px_rgba(16,24,40,0.06)]";
 
+const inputCls =
+  "w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-[#4d7c0f] focus:ring-2 focus:ring-[#f1f6e7] bg-white transition";
+const labelCls = "block text-[11px] font-semibold tracking-wide text-slate-500 uppercase mb-1.5";
+const filterCls =
+  "h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#4d7c0f] focus:ring-2 focus:ring-[#f1f6e7] transition";
 // Shared button styles so all buttons share the same height and look
 const btnBase =
-  "inline-flex items-center justify-center gap-1.5 h-8 px-3 text-[11px] font-semibold rounded-md whitespace-nowrap transition disabled:opacity-40";
-const btnPrimary = `${btnBase} text-white bg-black hover:bg-gray-800`;
-const btnOutline = `${btnBase} text-gray-800 bg-white border border-gray-300 hover:bg-gray-100`;
+  "inline-flex items-center justify-center gap-1.5 h-8 px-3 text-[11px] font-semibold rounded-lg whitespace-nowrap transition disabled:opacity-40 disabled:cursor-not-allowed";
+const btnPrimary = `${btnBase} text-white bg-[#14240a] hover:bg-[#2a4a0c] shadow-sm`;
+const btnOutline = `${btnBase} text-slate-800 bg-white border border-slate-300 hover:bg-slate-50`;
 const iconBtn =
-  "inline-flex items-center justify-center w-8 h-8 text-gray-400 rounded-md hover:text-black hover:bg-gray-100 transition";
+  "inline-flex items-center justify-center w-8 h-8 text-slate-400 rounded-lg hover:text-[#4d7c0f] hover:bg-[#f1f6e7] transition";
 
 const todayStr = () => new Date().toISOString().split("T")[0];
 
@@ -72,6 +83,14 @@ const fmtDate = (d) =>
 
 const clientLabel = (c) =>
   c.business_name || [c.first_name, c.middle_name, c.last_name].filter(Boolean).join(" ") || c.client_id;
+
+const initials = (name) =>
+  String(name || "?")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase())
+    .join("") || "?";
 
 const NEEDS_CLIENT = ["create_billing", "record_payment"];
 // Auto-completed via page event: manual Mark Done / status changes are not allowed
@@ -134,39 +153,140 @@ const readStoredUser = () => {
   return null;
 };
 
+// ─── SKELETON (shimmer) ──────────────────────────────────────────────────────
+const SHIMMER_CSS = `
+  @keyframes jpShimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+  .jp-shimmer {
+    background: #e9edf1;
+    background-image: linear-gradient(90deg, #e9edf1 0px, #f6f8fa 80px, #e9edf1 160px);
+    background-size: 800px 100%;
+    background-repeat: no-repeat;
+    animation: jpShimmer 1.4s linear infinite;
+  }
+`;
+
+const Sk = ({ className = "", style }) => <div className={`jp-shimmer rounded-md ${className}`} style={style} />;
+
+const StatSkeleton = () => (
+  <div className={`p-4 ${CARD}`}>
+    <div className="flex items-center gap-2">
+      <Sk className="w-7 h-7 !rounded-lg" />
+      <Sk className="w-16 h-3" />
+    </div>
+    <Sk className="w-12 mt-3 h-7" />
+  </div>
+);
+
+const TaskRowSkeleton = () => (
+  <tr className="border-t border-gray-100">
+    <td className="px-5 py-4">
+      <Sk className="h-3.5 w-48" />
+      <Sk className="w-24 h-3 mt-2" />
+      <Sk className="w-40 h-3 mt-2" />
+    </td>
+    <td className="px-4 py-4">
+      <div className="flex items-center gap-2">
+        <Sk className="w-7 h-7 !rounded-full" />
+        <Sk className="w-24 h-3" />
+      </div>
+    </td>
+    <td className="px-4 py-4"><Sk className="w-20 h-3" /></td>
+    <td className="px-4 py-4">
+      <Sk className="w-20 h-3" />
+      <Sk className="h-2.5 w-14 mt-2" />
+    </td>
+    <td className="px-4 py-4"><Sk className="h-5 w-16 !rounded-full" /></td>
+    <td className="px-4 py-4"><Sk className="h-5 w-20 !rounded-full" /></td>
+    <td className="px-4 py-4">
+      <div className="flex justify-end gap-1.5">
+        <Sk className="w-8 h-8 !rounded-lg" />
+        <Sk className="w-8 h-8 !rounded-lg" />
+      </div>
+    </td>
+  </tr>
+);
+
+const TrackingRowSkeleton = () => (
+  <tr className="border-t border-gray-100">
+    <td className="px-5 py-4">
+      <div className="flex items-center gap-2.5">
+        <Sk className="w-8 h-8 !rounded-full" />
+        <Sk className="h-3 w-28" />
+      </div>
+    </td>
+    {Array.from({ length: 8 }, (_, i) => (
+      <td key={i} className="px-4 py-4"><Sk className="w-8 h-3 mx-auto" /></td>
+    ))}
+    <td className="px-4 py-4"><Sk className="h-2 w-28" /></td>
+    <td className="px-4 py-4"><Sk className="w-16 h-3 ml-auto" /></td>
+  </tr>
+);
+
 // ─── SMALL COMPONENTS ────────────────────────────────────────────────────────
-const Pill = ({ list, value }) => {
+const Pill = ({ list, value, dot = false }) => {
   const m = list.find((x) => x.value === value) || list[0];
   return (
     <span
-      className={`inline-flex items-center px-2.5 py-0.5 text-[11px] font-semibold rounded-full whitespace-nowrap ${m.cls}`}
+      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-semibold rounded-full whitespace-nowrap ${m.cls}`}
     >
+      {dot && <span className="w-1.5 h-1.5 rounded-full bg-current opacity-70" />}
       {m.label}
     </span>
   );
 };
 
 const TypeBadge = ({ label }) => (
-  <span className="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 border border-gray-200">
+  <span className="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-md bg-gray-100 text-gray-700 border border-gray-200">
     {label}
   </span>
 );
 
-const StatBox = ({ icon: Icon, label, value }) => (
-  <div className="p-4 bg-white border border-gray-200 rounded-xl">
-    <div className="flex items-center gap-2 mb-1">
-      <Icon size={12} className="text-gray-500" />
-      <span className="text-xs font-medium text-gray-500">{label}</span>
+const Avatar = ({ name, size = "w-7 h-7 text-[10px]" }) => (
+  <span
+className={`inline-flex items-center justify-center font-semibold text-white bg-[#4d7c0f] rounded-full shrink-0 ${size}`}  >
+    {initials(name)}
+  </span>
+);
+
+const StatBox = ({ icon: Icon, label, value, dark = false }) => (
+  <div
+    className={`p-4 rounded-2xl border transition hover:-translate-y-0.5 hover:shadow-md ${
+      dark
+        ? "bg-[#fdecec] border-red-200"
+        : "bg-white border-slate-200/70 shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
+    }`}
+  >
+    <div className="flex items-center gap-2.5">
+      <span className={`flex items-center justify-center w-7 h-7 rounded-lg ${dark ? "bg-white" : "bg-[#f1f6e7]"}`}>
+        <Icon size={12} className={dark ? "text-red-600" : "text-[#4d7c0f]"} />
+      </span>
+      <span className={`text-xs font-medium ${dark ? "text-red-500" : "text-slate-500"}`}>{label}</span>
     </div>
-    <p className="text-2xl font-bold text-black">{value}</p>
+    <p className={`mt-3 text-3xl font-semibold tracking-tight ${dark ? "text-red-600" : "text-slate-900"}`}>{value}</p>
   </div>
 );
 
 const DetailRow = ({ label, children }) => (
   <div>
-    <p className="mb-1 text-[11px] font-medium text-gray-400">{label}</p>
+    <p className="mb-1 text-[10px] font-semibold tracking-wide text-gray-400 uppercase">{label}</p>
     <div className="text-sm text-gray-800">{children}</div>
   </div>
+);
+
+const EmptyState = ({ title, hint }) => (
+  <div className="flex flex-col items-center justify-center py-16 text-center">
+    <div className="flex items-center justify-center w-12 h-12 mb-3 bg-gray-100 rounded-full">
+      <FaInbox size={18} className="text-gray-400" />
+    </div>
+    <p className="text-sm font-semibold text-gray-700">{title}</p>
+    {hint && <p className="mt-1 text-xs text-gray-400">{hint}</p>}
+  </div>
+);
+
+const Th = ({ children, className = "" }) => (
+  <th className={`px-4 py-3 text-[10px] font-semibold tracking-wider text-gray-500 uppercase ${className}`}>
+    {children}
+  </th>
 );
 
 // ─── MAIN ────────────────────────────────────────────────────────────────────
@@ -180,6 +300,7 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
+  const [assigneeFilter, setAssigneeFilter] = useState("all");
 
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState(emptyForm);
@@ -190,6 +311,8 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
   // view modal + pagination
   const [viewId, setViewId] = useState(null);
   const [page, setPage] = useState(1);
+  const [history, setHistory] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [pageSize, setPageSize] = useState(10);
 
   useEffect(() => {
@@ -292,6 +415,15 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
     [postedTasks]
   );
 
+  // unique list of employees na may binigay kong task
+  const assigneeOptions = useMemo(
+    () =>
+      [...new Set(postedTasks.map((t) => t.assigned_to).filter(Boolean))].sort((a, b) =>
+        a.localeCompare(b)
+      ),
+    [postedTasks]
+  );
+
   // Per-user tracking (based on tasks I assigned)
   const userStats = useMemo(() => {
     const map = {};
@@ -339,6 +471,7 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
   const visible = source.filter((t) => {
     if (statusFilter !== "all" && t.status !== statusFilter) return false;
     if (priorityFilter !== "all" && t.priority !== priorityFilter) return false;
+    if (tab === "posted" && assigneeFilter !== "all" && t.assigned_to !== assigneeFilter) return false;
     if (search) {
       const q = search.toLowerCase();
       const hay = `${t.title} ${t.description || ""} ${t.assigned_to} ${t.assigned_by}`.toLowerCase();
@@ -356,9 +489,35 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
 
   useEffect(() => {
     setPage(1);
-  }, [tab, search, statusFilter, priorityFilter, pageSize]);
+  }, [tab, search, statusFilter, priorityFilter, assigneeFilter, pageSize]);
 
   const viewing = viewId ? tasks.find((t) => t.id === viewId) : null;
+
+  useEffect(() => {
+    if (!viewId) {
+      setHistory([]);
+      setHistoryLoading(false);
+      return;
+    }
+    let active = true;
+    setHistoryLoading(true);
+    supabase
+      .from("task_activity")
+      .select("*")
+      .eq("task_id", viewId)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .then(({ data, error: err }) => {
+        if (err) console.error("load history:", err);
+        if (active) {
+          setHistory(data || []);
+          setHistoryLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [viewId]);
 
   const stats = {
     pending: source.filter((t) => t.status === "pending").length,
@@ -386,6 +545,25 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
     }
     setTasks((p) => p.map((t) => (t.id === task.id ? { ...t, ...patch } : t)));
     return true;
+  };
+
+  // Permanent record ng submit / return / approve (hindi nao-overwrite)
+  const logActivity = async (task, action, { note = null, url = null, name = null } = {}) => {
+    const { error: err } = await supabase.from("task_activity").insert([
+      {
+        task_id: task.id,
+        action,
+        actor_name: me,
+        actor_id: myId || null,
+        note,
+        attachment_url: url,
+        attachment_name: name,
+      },
+    ]);
+    if (err) {
+      console.error("logActivity:", err);
+      Swal.fire("History not saved", err.message, "warning");
+    }
   };
 
   // ── Form handlers ─────────────────────────────────────────────────────────
@@ -574,6 +752,7 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
       completed_attachment_name: attachmentName,
     });
     if (ok) {
+      await logActivity(task, "submitted", { note: text || null, url: attachmentUrl, name: attachmentName });
       await notify(task.assigned_by_id, {
         type: "task_for_review",
         reference_id: task.id,
@@ -591,6 +770,7 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
       review_note: null,
     });
     if (ok) {
+      await logActivity(task, "approved");
       await notify(task.assigned_to_id, {
         type: "task_approved",
         reference_id: task.id,
@@ -624,6 +804,7 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
       completed_attachment_name: null,
     });
     if (ok) {
+      await logActivity(task, "returned", { note: r.value.trim() });
       await notify(task.assigned_to_id, {
         type: "task_returned",
         reference_id: task.id,
@@ -649,125 +830,167 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
   };
 
   // ── Render ────────────────────────────────────────────────────────────────
+  const TABS = [
+    { k: "mine", label: "My Tasks", count: myTasks.length },
+    { k: "posted", label: "Posted by Me", count: postedTasks.length, badge: toReviewCount },
+    { k: "tracking", label: "Tracking" },
+  ];
+
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Top bar */}
-      <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-4 bg-white border-b border-gray-200">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center justify-center bg-gray-100 rounded-full w-9 h-9">
-            <FaTasks size={14} className="text-black" />
-          </div>
-          <div>
-            <h1 className="text-sm font-semibold text-black">Job Posting / Task Assignment</h1>
-            <p className="text-xs text-gray-400">Assign work to users — it will appear on their dashboard</p>
-          </div>
-        </div>
-        {canAssign && (
-          <button onClick={openNew} className={`${btnPrimary} h-10 px-4 text-sm`}>
-            <FaPlus size={11} /> Assign Task
-          </button>
-        )}
-      </div>
+      <div className="min-h-screen bg-[#f6f8f5]">
+      <style>{SHIMMER_CSS}</style>
 
       <div className="p-6 space-y-5">
-        {/* Tabs */}
-        <div className="inline-flex p-1 bg-gray-200 rounded-lg">
-          {[
-            { k: "mine", label: `My Tasks (${myTasks.length})` },
-            { k: "posted", label: `Posted by Me (${postedTasks.length})`, badge: toReviewCount },
-            { k: "tracking", label: "Tracking" },
-          ].map((t) => (
-            <button
-              key={t.k}
-              onClick={() => setTab(t.k)}
-              className={`flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold rounded-md transition ${
-                tab === t.k ? "bg-white text-black shadow-sm" : "text-gray-500 hover:text-black"
-              }`}
-            >
-              {t.label}
-              {t.badge > 0 && (
-                <span className="px-1.5 py-0.5 text-[10px] font-bold text-white bg-black rounded-full">
-                  {t.badge} to review
-                </span>
+        {/* Hero header + tabs */}
+        <div
+          className="relative overflow-hidden rounded-2xl"
+          style={{ background: `linear-gradient(120deg, ${INK} 0%, #2a4a0c 55%, ${PRIMARY} 130%)` }}
+        >
+          <div className="absolute rounded-full -right-10 -top-16 w-64 h-64 opacity-[0.07] bg-white" />
+          <div className="absolute rounded-full right-40 -bottom-24 w-56 h-56 opacity-[0.05] bg-white" />
+          <div className="relative flex flex-wrap items-center justify-between gap-4 px-6 py-5">
+            <div>
+              <p className="text-[11px] font-semibold tracking-widest uppercase text-white/50">Job Posting</p>
+              <h1 className="mt-1 text-2xl font-semibold leading-tight text-white">Task Assignment</h1>
+              <p className="text-sm text-white/60 mt-0.5">Assign work to users — it will appear on their dashboard</p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <nav className="flex p-1 border rounded-full bg-white/10 border-white/10 backdrop-blur">
+                {TABS.map((t) => {
+                  const on = tab === t.k;
+                  return (
+                    <button
+                      key={t.k}
+                      onClick={() => setTab(t.k)}
+                      className="flex items-center gap-2 px-4 py-2 text-xs font-semibold transition rounded-full"
+                      style={on ? { background: "#fff", color: INK } : { color: "rgba(255,255,255,.75)" }}
+                    >
+                      {t.label}
+                      {t.count !== undefined && (
+                        <span
+                          className="px-1.5 py-0.5 text-[10px] font-semibold rounded-full"
+                          style={on ? { background: TINT, color: PRIMARY } : { background: "rgba(255,255,255,.15)", color: "#fff" }}
+                        >
+                          {t.count}
+                        </span>
+                      )}
+                      {t.badge > 0 && (
+                        <span className="px-1.5 py-0.5 text-[10px] font-semibold text-white rounded-full" style={{ background: RED }}>
+                          {t.badge} to review
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </nav>
+
+              {canAssign && (
+                <button
+                  onClick={openNew}
+                  className={`${btnBase} h-10 px-4 text-sm bg-white hover:bg-[#f1f6e7]`}
+                  style={{ color: INK }}
+                >
+                  <FaPlus size={11} /> Assign Task
+                </button>
               )}
-            </button>
-          ))}
+            </div>
+          </div>
         </div>
 
         {/* Stats */}
+
+    
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-          <StatBox icon={FaClock} label="Pending" value={stats.pending} />
-          <StatBox icon={FaTasks} label="In Progress" value={stats.inProgress} />
-          <StatBox icon={FaHourglassHalf} label="For Review" value={stats.review} />
-          <StatBox icon={FaCheckCircle} label="Done" value={stats.done} />
-          <StatBox icon={FaExclamationTriangle} label="Overdue" value={stats.overdue} />
+          {loading ? (
+            Array.from({ length: 5 }, (_, i) => <StatSkeleton key={i} />)
+          ) : (
+            <>
+              <StatBox icon={FaClock} label="Pending" value={stats.pending} />
+              <StatBox icon={FaTasks} label="In Progress" value={stats.inProgress} />
+              <StatBox icon={FaHourglassHalf} label="For Review" value={stats.review} />
+              <StatBox icon={FaCheckCircle} label="Done" value={stats.done} />
+              <StatBox icon={FaExclamationTriangle} label="Overdue" value={stats.overdue} dark={stats.overdue > 0} />
+            </>
+          )}
         </div>
 
         {/* Tracking */}
         {tab === "tracking" && (
-          <div className="overflow-x-auto bg-white border border-gray-200 rounded-xl">
+          <div className={`overflow-x-auto ${CARD}`}>
             <table className="w-full text-xs">
-              <thead className="text-gray-500 bg-gray-50">
+              <thead className="border-b border-gray-200 bg-gray-50/80">
                 <tr>
-                  <th className="px-4 py-3 font-medium text-left">User</th>
-                  <th className="px-4 py-3 font-medium text-center">Total</th>
-                  <th className="px-4 py-3 font-medium text-center">Pending</th>
-                  <th className="px-4 py-3 font-medium text-center">In Progress</th>
-                  <th className="px-4 py-3 font-medium text-center">For Review</th>
-                  <th className="px-4 py-3 font-medium text-center">Done</th>
-                  <th className="px-4 py-3 font-medium text-center">Overdue</th>
-                  <th className="px-4 py-3 font-medium text-center">On-time</th>
-                  <th className="px-4 py-3 font-medium text-center">Avg days</th>
-                  <th className="px-4 py-3 font-medium text-left">Completion</th>
-                  <th className="px-4 py-3" />
+                  <Th className="px-5 text-left">User</Th>
+                  <Th className="text-center">Total</Th>
+                  <Th className="text-center">Pending</Th>
+                  <Th className="text-center">In Progress</Th>
+                  <Th className="text-center">For Review</Th>
+                  <Th className="text-center">Done</Th>
+                  <Th className="text-center">Overdue</Th>
+                  <Th className="text-center">On-time</Th>
+                  <Th className="text-center">Avg days</Th>
+                  <Th className="text-left">Completion</Th>
+                  <Th />
                 </tr>
               </thead>
               <tbody>
-                {userStats.length === 0 ? (
+                {loading ? (
+                  Array.from({ length: 5 }, (_, i) => <TrackingRowSkeleton key={i} />)
+                ) : userStats.length === 0 ? (
                   <tr>
-                    <td colSpan={11} className="py-10 text-center text-gray-400">
-                      No data yet.
+                    <td colSpan={11}>
+                      <EmptyState title="No tracking data yet" hint="Tasks you assign will be summarized here." />
                     </td>
                   </tr>
                 ) : (
                   userStats.map((s) => (
-                    <tr key={s.name} className="border-t border-gray-100 hover:bg-gray-50">
-                      <td className="px-4 py-3 font-semibold text-black">{s.name}</td>
-                      <td className="px-4 py-3 text-center text-gray-700">{s.total}</td>
-                      <td className="px-4 py-3 text-center text-gray-700">{s.pending}</td>
-                      <td className="px-4 py-3 text-center text-gray-700">{s.in_progress}</td>
-                      <td className="px-4 py-3 text-center text-gray-700">{s.for_review}</td>
-                      <td className="px-4 py-3 text-center text-gray-700">{s.done}</td>
-                      <td
-                        className={`px-4 py-3 text-center ${
-                          s.overdue ? "text-black font-bold" : "text-gray-400"
-                        }`}
-                      >
-                        {s.overdue}
-                      </td>
-                      <td className="px-4 py-3 text-center text-gray-700">
-                        {s.onTimeRate === null ? "—" : `${s.onTimeRate}%`}
-                      </td>
-                      <td className="px-4 py-3 text-center text-gray-700">{s.avgDays ?? "—"}</td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <div className="w-24 h-1.5 bg-gray-200 rounded-full">
-                            <div
-                              className="h-1.5 rounded-full"
-                              style={{ width: `${s.completionRate}%`, background: ACCENT }}
-                            />
-                          </div>
-                          <span className="text-gray-600">{s.completionRate}%</span>
+                    <tr key={s.name} className="transition border-t border-gray-100 hover:bg-gray-50">
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center gap-2.5">
+                          <Avatar name={s.name} size="w-8 h-8 text-[11px]" />
+                          <span className="font-semibold text-black">{s.name}</span>
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-3.5 text-center text-gray-700">{s.total}</td>
+                      <td className="px-4 py-3.5 text-center text-gray-700">{s.pending}</td>
+                      <td className="px-4 py-3.5 text-center text-gray-700">{s.in_progress}</td>
+                      <td className="px-4 py-3.5 text-center text-gray-700">{s.for_review}</td>
+                      <td className="px-4 py-3.5 text-center text-gray-700">{s.done}</td>
+                      <td className="px-4 py-3.5 text-center">
+                        {s.overdue ? (
+                          <span className="inline-block px-2 py-0.5 text-[11px] font-bold text-white bg-red-600 rounded-full">
+                            {s.overdue}
+                          </span>
+                        ) : (
+                          <span className="text-gray-300">0</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5 text-center text-gray-700">
+                        {s.onTimeRate === null ? "—" : `${s.onTimeRate}%`}
+                      </td>
+                      <td className="px-4 py-3.5 text-center text-gray-700">{s.avgDays ?? "—"}</td>
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-2.5">
+                          <div className="h-2 overflow-hidden bg-gray-200 rounded-full w-28">
+                            <div
+                              className="h-2 transition-all rounded-full"
+                              style={{ width: `${s.completionRate}%`, background: HATCH_GREEN }}
+                            />
+                          </div>
+                          <span className="font-semibold text-gray-700">{s.completionRate}%</span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
                         <button
                           onClick={() => {
-                            setSearch(s.name);
+                            setSearch("");
                             setStatusFilter("all");
+                            setPriorityFilter("all");
+                            setAssigneeFilter(s.name);
                             setTab("posted");
                           }}
-                          className="text-[11px] font-semibold text-black hover:underline whitespace-nowrap"
+                          className={btnOutline}
                         >
                           View tasks
                         </button>
@@ -783,22 +1006,18 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
         {tab !== "tracking" && (
           <>
             {/* Filters */}
-            <div className="flex flex-wrap items-center gap-3 p-4 bg-white border border-gray-200 rounded-xl">
-              <div className="relative flex-1 min-w-[200px]">
-                <FaSearch className="absolute text-gray-400 -translate-y-1/2 left-3 top-1/2" size={12} />
+            <div className={`flex flex-wrap items-center gap-3 p-3 ${CARD}`}>
+              <div className="relative flex-1 min-w-[220px]">
+                <FaSearch className="absolute text-gray-400 -translate-y-1/2 left-3.5 top-1/2" size={12} />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search tasks..."
-                  className="w-full h-10 pr-3 text-sm border border-gray-300 rounded-md pl-9 focus:outline-none focus:border-black"
+                  className={`${filterCls} w-full pl-9 pr-3`}
                 />
               </div>
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="h-10 px-3 text-sm bg-white border border-gray-300 rounded-md focus:outline-none focus:border-black"
-              >
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={filterCls}>
                 <option value="all">All Status</option>
                 {STATUSES.map((s) => (
                   <option key={s.value} value={s.value}>
@@ -806,11 +1025,7 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
                   </option>
                 ))}
               </select>
-              <select
-                value={priorityFilter}
-                onChange={(e) => setPriorityFilter(e.target.value)}
-                className="h-10 px-3 text-sm bg-white border border-gray-300 rounded-md focus:outline-none focus:border-black"
-              >
+              <select value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)} className={filterCls}>
                 <option value="all">All Priority</option>
                 {PRIORITIES.map((p) => (
                   <option key={p.value} value={p.value}>
@@ -818,201 +1033,213 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
                   </option>
                 ))}
               </select>
-            </div>
-
-            {/* Task list */}
-            <div className="overflow-x-auto bg-white border border-gray-200 rounded-xl">
-              <table className="w-full text-xs">
-                <thead className="text-gray-500 bg-gray-50">
-                  <tr>
-                    <th className="px-4 py-3 font-medium text-left">Task</th>
-                    <th className="px-4 py-3 font-medium text-left whitespace-nowrap">
-                      {tab === "mine" ? "Assigned by" : "Assigned to"}
-                    </th>
-                    <th className="px-4 py-3 font-medium text-left">Start</th>
-                    <th className="px-4 py-3 font-medium text-left">Due</th>
-                    <th className="px-4 py-3 font-medium text-left">Priority</th>
-                    <th className="px-4 py-3 font-medium text-left">Status</th>
-                    <th className="px-4 py-3 font-medium text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {loading ? (
-                    <tr>
-                      <td colSpan={7} className="py-10 text-center text-gray-400">
-                        Loading...
-                      </td>
-                    </tr>
-                  ) : visible.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-10 text-center text-gray-400">
-                        No tasks found.
-                      </td>
-                    </tr>
-                  ) : (
-                    paginated.map((t) => {
-                      const d = daysLeft(t.due_date);
-                      const overdue = t.status !== "done" && d < 0;
-                      const type = TASK_TYPES.find((x) => x.value === t.task_type);
-                      const byMe = isAssignedByMe(t);
-                      const mine = isAssignedToMe(t);
-                      const canWork = mine && (t.status === "pending" || t.status === "in_progress");
-                      const isAuto = AUTO_COMPLETE.includes(t.task_type);
-                      const canReview = byMe && t.status === "for_review";
-                      const canManage = byMe && canAssign;
-                      return (
-                        <tr
-                          key={t.id}
-                          onClick={() => setViewId(t.id)}
-                          className="align-top border-t border-gray-100 cursor-pointer hover:bg-gray-50"
-                        >
-                          <td className="px-4 py-3">
-                            <p className="text-sm font-semibold text-black">{t.title}</p>
-                            {type && t.task_type !== "other" && (
-                              <div className="mt-1">
-                                <TypeBadge label={type.label} />
-                              </div>
-                            )}
-                            {t.target_client_name && (
-                              <p className="mt-1 text-[11px] text-gray-500">Client: {t.target_client_name}</p>
-                            )}
-                            {t.description && (
-                              <p className="max-w-xs mt-1 text-gray-400 line-clamp-2">{t.description}</p>
-                            )}
-                            {/* Returned note (for the assignee) */}
-                            {t.review_note && t.status === "in_progress" && (
-                              <p className="max-w-xs mt-1 text-[11px] font-medium text-black">
-                                Returned: {t.review_note}
-                              </p>
-                            )}
-                            {/* Completion info (for review / done) */}
-                            {(t.status === "for_review" || t.status === "done") && t.completed_at && (
-                              <p className="max-w-xs mt-1 text-[11px] text-gray-500">
-                                Completed {fmtDate(t.completed_at)}
-                                {t.completed_ref_id ? ` · Ref #${t.completed_ref_id}` : ""}
-                                {t.completed_remarks ? ` · "${t.completed_remarks}"` : ""}
-                              </p>
-                            )}
-                            {t.completed_attachment_url &&
-                              (t.status === "for_review" || t.status === "done") && (
-                                <a
-                                  href={t.completed_attachment_url}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  onClick={(e) => e.stopPropagation()}
-                                  className="inline-block mt-1 text-[11px] font-semibold text-black hover:underline"
-                                >
-                                  📎 {t.completed_attachment_name || "View attachment"}
-                                </a>
-                              )}
-                          </td>
-                          <td className="px-4 py-3 text-gray-600 whitespace-nowrap">
-                            <span className="flex items-center gap-1.5">
-                              <FaUser size={9} className="text-gray-400" />
-                              {tab === "mine" ? t.assigned_by || "—" : t.assigned_to || "—"}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-gray-500 whitespace-nowrap">{fmtDate(t.start_date)}</td>
-                          <td className="px-4 py-3 whitespace-nowrap">
-                            <span className={overdue ? "text-black font-bold" : "text-gray-600"}>
-                              {fmtDate(t.due_date)}
-                            </span>
-                            {t.status !== "done" && d !== null && (
-                              <p className={`text-[10px] ${overdue ? "text-black font-semibold" : "text-gray-400"}`}>
-                                {d < 0 ? `${Math.abs(d)}d overdue` : d === 0 ? "Due today" : `${d}d left`}
-                              </p>
-                            )}
-                          </td>
-                          <td className="px-4 py-3">
-                            <Pill list={PRIORITIES} value={t.priority} />
-                          </td>
-                          <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                            {canWork && !isAuto ? (
-                              <select
-                                value={t.status}
-                                onChange={(e) => updateStatus(t, e.target.value)}
-                                className="h-7 px-2 text-[11px] font-semibold bg-white border border-gray-300 rounded-md focus:outline-none focus:border-black"
-                              >
-                                <option value="pending">Pending</option>
-                                <option value="in_progress">In Progress</option>
-                              </select>
-                            ) : (
-                              <Pill list={STATUSES} value={t.status} />
-                            )}
-                          </td>
-                          <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                            <div className="flex items-center justify-end gap-1.5">
-                              {canWork && !isAuto && (
-                                <button onClick={() => markDone(t)} className={btnPrimary} title="Submit for review">
-                                  <FaCheck size={9} /> Mark as Done
-                                </button>
-                              )}
-                              {canReview && (
-                                <>
-                                  <button onClick={() => returnTask(t)} className={btnOutline}>
-                                    <FaUndo size={9} /> Return
-                                  </button>
-                                  <button onClick={() => approveTask(t)} className={btnPrimary}>
-                                    <FaCheck size={9} /> Approve
-                                  </button>
-                                </>
-                              )}
-                              <button onClick={() => setViewId(t.id)} className={iconBtn} title="View details">
-                                <FaEye size={13} />
-                              </button>
-                              {canManage && (
-                                <>
-                                  <button onClick={() => openEdit(t)} className={iconBtn} title="Edit">
-                                    <FaEdit size={12} />
-                                  </button>
-                                  <button onClick={() => handleDelete(t)} className={iconBtn} title="Delete">
-                                    <FaTrash size={11} />
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Pagination */}
-            <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-gray-500">
-              <div className="flex items-center gap-2">
-                <span>Rows per page</span>
-                <select
-                  value={pageSize}
-                  onChange={(e) => setPageSize(Number(e.target.value))}
-                  className="h-8 px-2 bg-white border border-gray-300 rounded-md focus:outline-none focus:border-black"
-                >
-                  {[10, 25, 50, 100].map((n) => (
-                    <option key={n} value={n}>
-                      {n}
+              {tab === "posted" && (
+                <select value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)} className={filterCls}>
+                  <option value="all">All Employees</option>
+                  {assigneeOptions.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
                     </option>
                   ))}
                 </select>
-                <span>
-                  {rangeStart}–{rangeEnd} of {visible.length}
-                </span>
+              )}
+            </div>
+
+            {/* Task list */}
+            <div className={`overflow-hidden ${CARD}`}>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="border-b border-gray-200 bg-gray-50/80">
+                    <tr>
+                      <Th className="px-5 text-left">Task</Th>
+                      <Th className="text-left whitespace-nowrap">{tab === "mine" ? "Assigned by" : "Assigned to"}</Th>
+                      <Th className="text-left">Start</Th>
+                      <Th className="text-left">Due</Th>
+                      <Th className="text-left">Priority</Th>
+                      <Th className="text-left">Status</Th>
+                      <Th className="text-right">Actions</Th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {loading ? (
+                      Array.from({ length: 6 }, (_, i) => <TaskRowSkeleton key={i} />)
+                    ) : visible.length === 0 ? (
+                      <tr>
+                        <td colSpan={7}>
+                          <EmptyState title="No tasks found" hint="Try changing your filters or search." />
+                        </td>
+                      </tr>
+                    ) : (
+                      paginated.map((t) => {
+                        const d = daysLeft(t.due_date);
+                        const overdue = t.status !== "done" && d < 0;
+                        const type = TASK_TYPES.find((x) => x.value === t.task_type);
+                        const byMe = isAssignedByMe(t);
+                        const mine = isAssignedToMe(t);
+                        const canWork = mine && (t.status === "pending" || t.status === "in_progress");
+                        const isAuto = AUTO_COMPLETE.includes(t.task_type);
+                        const canReview = byMe && t.status === "for_review";
+                        const canManage = byMe && canAssign;
+                        const person = tab === "mine" ? t.assigned_by : t.assigned_to;
+                        return (
+                          <tr
+                            key={t.id}
+                            onClick={() => setViewId(t.id)}
+                            className="align-top transition border-t border-gray-100 cursor-pointer hover:bg-gray-50"
+                          >
+                            <td className="px-5 py-4">
+                              <p className="text-sm font-semibold text-black">{t.title}</p>
+                              {type && t.task_type !== "other" && (
+                                <div className="mt-1.5">
+                                  <TypeBadge label={type.label} />
+                                </div>
+                              )}
+                              {t.target_client_name && (
+                                <p className="mt-1.5 text-[11px] text-gray-500">Client: {t.target_client_name}</p>
+                              )}
+                              {t.description && (
+                                <p className="max-w-xs mt-1 text-gray-400 line-clamp-2">{t.description}</p>
+                              )}
+                              {/* Returned note (for the assignee) */}
+                              {t.review_note && t.status === "in_progress" && (
+                                <p className="max-w-xs mt-1.5 px-2 py-1 text-[11px] font-medium text-black bg-gray-100 border-l-2 border-black rounded">
+                                  Returned: {t.review_note}
+                                </p>
+                              )}
+                              {/* Completion info (for review / done) */}
+                              {(t.status === "for_review" || t.status === "done") && t.completed_at && (
+                                <p className="max-w-xs mt-1.5 text-[11px] text-gray-500">
+                                  Completed {fmtDate(t.completed_at)}
+                                  {t.completed_ref_id ? ` · Ref #${t.completed_ref_id}` : ""}
+                                  {t.completed_remarks ? ` · "${t.completed_remarks}"` : ""}
+                                </p>
+                              )}
+                              {t.completed_attachment_url &&
+                                (t.status === "for_review" || t.status === "done") && (
+                                  <a
+                                    href={t.completed_attachment_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="inline-flex items-center gap-1 mt-1.5 text-[11px] font-semibold text-black hover:underline"
+                                  >
+                                    <FaPaperclip size={9} /> {t.completed_attachment_name || "View attachment"}
+                                  </a>
+                                )}
+                            </td>
+                            <td className="px-4 py-4 text-gray-600 whitespace-nowrap">
+                              <span className="flex items-center gap-2">
+                                {person && <Avatar name={person} />}
+                                <span className="font-medium text-gray-700">{person || "—"}</span>
+                              </span>
+                            </td>
+                            <td className="px-4 py-4 text-gray-500 whitespace-nowrap">{fmtDate(t.start_date)}</td>
+                            <td className="px-4 py-4 whitespace-nowrap">
+                              <span className={overdue ? "text-red-600 font-bold" : "text-slate-700 font-medium"}>
+                                {fmtDate(t.due_date)}
+                              </span>
+                              {t.status !== "done" && d !== null && (
+                                <p
+                                  className={`mt-0.5 text-[10px] ${
+                                    overdue ? "text-red-600 font-semibold" : "text-slate-400"
+
+                                  }`}
+                                >
+                                  {d < 0 ? `${Math.abs(d)}d overdue` : d === 0 ? "Due today" : `${d}d left`}
+                                </p>
+                              )}
+                            </td>
+                            <td className="px-4 py-4">
+                              <Pill list={PRIORITIES} value={t.priority} />
+                            </td>
+                            <td className="px-4 py-4" onClick={(e) => e.stopPropagation()}>
+                              {canWork && !isAuto ? (
+                                <select
+                                  value={t.status}
+                                  onChange={(e) => updateStatus(t, e.target.value)}
+                                  className="h-8 px-2 text-[11px] font-semibold bg-white border border-gray-300 rounded-lg focus:outline-none focus:border-black"
+                                >
+                                  <option value="pending">Pending</option>
+                                  <option value="in_progress">In Progress</option>
+                                </select>
+                              ) : (
+                                <Pill list={STATUSES} value={t.status} dot />
+                              )}
+                            </td>
+                            <td className="px-4 py-4" onClick={(e) => e.stopPropagation()}>
+                              <div className="flex items-center justify-end gap-1.5">
+                                {canWork && !isAuto && (
+                                  <button onClick={() => markDone(t)} className={btnPrimary} title="Submit for review">
+                                    <FaCheck size={9} /> Mark as Done
+                                  </button>
+                                )}
+                                {canReview && (
+                                  <>
+                                    <button onClick={() => returnTask(t)} className={btnOutline}>
+                                      <FaUndo size={9} /> Return
+                                    </button>
+                                    <button onClick={() => approveTask(t)} className={btnPrimary}>
+                                      <FaCheck size={9} /> Approve
+                                    </button>
+                                  </>
+                                )}
+                                <button onClick={() => setViewId(t.id)} className={iconBtn} title="View details">
+                                  <FaEye size={13} />
+                                </button>
+                                {canManage && (
+                                  <>
+                                    <button onClick={() => openEdit(t)} className={iconBtn} title="Edit">
+                                      <FaEdit size={12} />
+                                    </button>
+                                    <button onClick={() => handleDelete(t)} className={iconBtn} title="Delete">
+                                      <FaTrash size={11} />
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
               </div>
-              <div className="flex items-center gap-2">
-                <button disabled={safePage <= 1} onClick={() => setPage(safePage - 1)} className={btnOutline}>
-                  <FaChevronLeft size={9} /> Prev
-                </button>
-                <span className="px-2 font-medium text-gray-700">
-                  Page {safePage} / {totalPages}
-                </span>
-                <button
-                  disabled={safePage >= totalPages}
-                  onClick={() => setPage(safePage + 1)}
-                  className={btnOutline}
-                >
-                  Next <FaChevronRight size={9} />
-                </button>
+
+              {/* Pagination (inside the card) */}
+              <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-xs text-gray-500 border-t border-gray-200 bg-gray-50/60">
+                <div className="flex items-center gap-2">
+                  <span>Rows per page</span>
+                  <select
+                    value={pageSize}
+                    onChange={(e) => setPageSize(Number(e.target.value))}
+                    className="h-8 px-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:border-black"
+                  >
+                    {[10, 25, 50, 100].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="ml-1">
+                    {loading ? "—" : `${rangeStart}–${rangeEnd} of ${visible.length}`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button disabled={loading || safePage <= 1} onClick={() => setPage(safePage - 1)} className={btnOutline}>
+                    <FaChevronLeft size={9} /> Prev
+                  </button>
+                  <span className="px-2 font-medium text-gray-700">
+                    Page {safePage} / {totalPages}
+                  </span>
+                  <button
+                    disabled={loading || safePage >= totalPages}
+                    onClick={() => setPage(safePage + 1)}
+                    className={btnOutline}
+                  >
+                    Next <FaChevronRight size={9} />
+                  </button>
+                </div>
               </div>
             </div>
           </>
@@ -1034,24 +1261,27 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
 
           return (
             <div
-              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60"
+              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-[2px]"
               onClick={() => setViewId(null)}
             >
               <div
-                className="flex flex-col w-full max-w-2xl max-h-[92vh] bg-white shadow-2xl rounded-xl"
+                className="flex flex-col w-full max-w-2xl max-h-[92vh] bg-white shadow-2xl rounded-2xl"
                 onClick={(e) => e.stopPropagation()}
               >
                 {/* Header */}
-                <div className="flex items-start justify-between gap-3 px-6 py-4 border-b border-gray-200">
+                <div className="flex items-start justify-between gap-3 px-6 py-5 border-b border-gray-200">
                   <div>
-                    <h2 className="text-base font-semibold text-black">{t.title}</h2>
-                    <div className="flex flex-wrap items-center gap-2 mt-2">
+                    <h2 className="text-lg font-semibold text-black">{t.title}</h2>
+                    <div className="flex flex-wrap items-center gap-2 mt-2.5">
                       {type && t.task_type !== "other" && <TypeBadge label={type.label} />}
-                      <Pill list={STATUSES} value={t.status} />
+                      <Pill list={STATUSES} value={t.status} dot />
                       <Pill list={PRIORITIES} value={t.priority} />
                     </div>
                   </div>
-                  <button onClick={() => setViewId(null)} className="p-1 text-gray-400 hover:text-black">
+                  <button
+                    onClick={() => setViewId(null)}
+                    className="p-2 text-gray-400 rounded-full hover:bg-gray-100 hover:text-black"
+                  >
                     <FaTimes size={14} />
                   </button>
                 </div>
@@ -1060,10 +1290,8 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
                 <div className="p-6 space-y-5 overflow-y-auto">
                   {/* Returned note */}
                   {t.review_note && t.status === "in_progress" && (
-                    <div className="px-3 py-2 text-sm text-gray-800 bg-gray-50 border-l-4 border-black rounded-md">
-                      <p className="text-[11px] font-semibold uppercase text-black">
-                        Returned — needs fixes
-                      </p>
+                    <div className="px-4 py-3 text-sm text-gray-800 border-l-4 border-black rounded-lg bg-gray-50">
+                      <p className="text-[11px] font-semibold uppercase text-black">Returned — needs fixes</p>
                       {t.review_note}
                     </div>
                   )}
@@ -1081,21 +1309,36 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
                     <DetailRow label="Client">
                       {t.target_client_name}
                       {t.target_client_id && (
-                        <span className="ml-2 font-mono text-[11px] text-gray-400">
-                          {t.target_client_id}
-                        </span>
+                        <span className="ml-2 font-mono text-[11px] text-gray-400">{t.target_client_id}</span>
                       )}
                     </DetailRow>
                   )}
 
-                  <div className="grid grid-cols-2 gap-5">
-                    <DetailRow label="Assigned by">{t.assigned_by || "—"}</DetailRow>
-                    <DetailRow label="Assigned to">{t.assigned_to || "—"}</DetailRow>
-                    <DetailRow label="Start date">{fmtDate(t.start_date)}</DetailRow>
+                  <div className="grid grid-cols-2 gap-5 p-4 rounded-xl bg-gray-50">
+                    <DetailRow label="Assigned by">
+                      <span className="flex items-center gap-2">
+                        {t.assigned_by && <Avatar name={t.assigned_by} />} {t.assigned_by || "—"}
+                      </span>
+                    </DetailRow>
+                    <DetailRow label="Assigned to">
+                      <span className="flex items-center gap-2">
+                        {t.assigned_to && <Avatar name={t.assigned_to} />} {t.assigned_to || "—"}
+                      </span>
+                    </DetailRow>
+                    <DetailRow label="Start date">
+                      <span className="inline-flex items-center gap-1.5">
+                        <FaRegCalendarAlt size={11} className="text-gray-400" /> {fmtDate(t.start_date)}
+                      </span>
+                    </DetailRow>
                     <DetailRow label="Due date">
-                      <span className={overdue ? "font-bold text-black" : ""}>{fmtDate(t.due_date)}</span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <FaRegCalendarAlt size={11} className="text-gray-400" />
+                        <span className={overdue ? "font-bold text-red-600" : ""}>{fmtDate(t.due_date)}</span>
+                      </span>
                       {t.status !== "done" && d !== null && (
-                        <span className={`ml-2 text-[11px] ${overdue ? "text-black font-semibold" : "text-gray-400"}`}>
+                        <span
+                          className={`ml-2 text-[11px] ${overdue ? "text-red-600 font-semibold" : "text-slate-400"}`}
+                        >
                           {d < 0 ? `${Math.abs(d)}d overdue` : d === 0 ? "Due today" : `${d}d left`}
                         </span>
                       )}
@@ -1106,14 +1349,12 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
 
                   {/* Completion / proof of work */}
                   {(t.status === "for_review" || t.status === "done") && t.completed_at && (
-                    <div className="p-4 space-y-3 border border-gray-200 rounded-lg bg-gray-50">
+                    <div className="p-4 space-y-3 border border-gray-200 rounded-xl bg-gray-50">
                       <p className="text-xs font-semibold text-black">Proof of work</p>
                       <DetailRow label="Completed on">
                         {fmtDate(t.completed_at)}
                         {t.completed_ref_id && (
-                          <span className="ml-2 font-mono text-[11px] text-gray-500">
-                            Ref #{t.completed_ref_id}
-                          </span>
+                          <span className="ml-2 font-mono text-[11px] text-gray-500">Ref #{t.completed_ref_id}</span>
                         )}
                       </DetailRow>
                       {t.completed_remarks && (
@@ -1128,7 +1369,7 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
                               <img
                                 src={t.completed_attachment_url}
                                 alt={t.completed_attachment_name || "attachment"}
-                                className="object-contain mb-2 border border-gray-200 rounded-md max-h-64"
+                                className="object-contain mb-2 border border-gray-200 rounded-lg max-h-64"
                               />
                             </a>
                           )}
@@ -1136,18 +1377,89 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
                             href={t.completed_attachment_url}
                             target="_blank"
                             rel="noreferrer"
-                            className="text-xs font-semibold text-black hover:underline"
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-black hover:underline"
                           >
-                            📎 {t.completed_attachment_name || "View attachment"}
+                            <FaPaperclip size={10} /> {t.completed_attachment_name || "View attachment"}
                           </a>
                         </DetailRow>
                       )}
                     </div>
                   )}
+
+                  {/* History / activity log */}
+                  {historyLoading ? (
+                    <div>
+                      <Sk className="w-24 h-3 mb-3" />
+                      <div className="pl-4 space-y-4 border-l border-gray-200">
+                        {[0, 1].map((i) => (
+                          <div key={i} className="space-y-2">
+                            <Sk className="w-48 h-3" />
+                            <Sk className="h-2.5 w-32" />
+                            <Sk className="w-3/4 h-3" />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    history.length > 0 && (
+                      <div>
+                        <p className="mb-3 text-xs font-semibold text-black">History ({history.length})</p>
+                        <ol className="space-y-4 border-l border-gray-200">
+                          {history.map((h) => {
+                            const label =
+                              h.action === "submitted"
+                                ? "Submitted for review"
+                                : h.action === "returned"
+                                ? "Returned"
+                                : "Approved";
+                            const imgH = /\.(png|jpe?g|gif|webp)$/i.test(
+                              h.attachment_name || h.attachment_url || ""
+                            );
+                            return (
+                              <li key={h.id} className="relative pl-5">
+                                <span className="absolute -left-[5px] top-1 w-2.5 h-2.5 bg-black border-2 border-white rounded-full" />
+                                <p className="text-xs font-semibold text-black">
+                                  {label}
+                                  <span className="ml-2 font-normal text-gray-500">by {h.actor_name || "—"}</span>
+                                </p>
+                                <p className="text-[10px] text-gray-400">
+                                  {new Date(h.created_at).toLocaleString("en-PH")}
+                                </p>
+                                {h.note && (
+                                  <p className="mt-1 text-sm text-gray-800 whitespace-pre-wrap">{h.note}</p>
+                                )}
+                                {h.attachment_url && (
+                                  <div className="mt-1">
+                                    {imgH && (
+                                      <a href={h.attachment_url} target="_blank" rel="noreferrer">
+                                        <img
+                                          src={h.attachment_url}
+                                          alt={h.attachment_name || "attachment"}
+                                          className="object-contain mb-1 border border-gray-200 rounded-lg max-h-40"
+                                        />
+                                      </a>
+                                    )}
+                                    <a
+                                      href={h.attachment_url}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-black hover:underline"
+                                    >
+                                      <FaPaperclip size={9} /> {h.attachment_name || "View attachment"}
+                                    </a>
+                                  </div>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ol>
+                      </div>
+                    )
+                  )}
                 </div>
 
                 {/* Footer actions */}
-                <div className="flex items-center justify-between gap-2 px-6 py-3 border-t border-gray-200">
+                <div className="flex items-center justify-between gap-2 px-6 py-3.5 border-t border-gray-200 bg-gray-50/60 rounded-b-2xl">
                   <button onClick={() => setViewId(null)} className={`${btnOutline} h-9 px-4 text-xs`}>
                     Close
                   </button>
@@ -1205,27 +1517,30 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
 
       {/* Assign / Edit modal */}
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-[2px]">
           <form
             onSubmit={handleSave}
-            className="w-full max-w-lg max-h-[92vh] overflow-y-auto bg-white shadow-2xl rounded-xl"
+            className="w-full max-w-lg max-h-[92vh] overflow-y-auto bg-white shadow-2xl rounded-2xl"
           >
-            <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 bg-white border-b border-gray-200">
-              <h2 className="text-sm font-semibold text-black">
-                {form.id ? "Edit Task" : "Assign New Task"}
-              </h2>
+            <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-4 bg-white border-b border-gray-200 rounded-t-2xl">
+              <div>
+                <h2 className="text-base font-semibold text-black">{form.id ? "Edit Task" : "Assign New Task"}</h2>
+                <p className="text-[11px] text-gray-400">
+                  {form.id ? "Update the task details below." : "Fill in the details to assign work."}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="p-1 text-gray-400 hover:text-black"
+                className="p-2 text-gray-400 rounded-full hover:bg-gray-100 hover:text-black"
               >
                 <FaTimes size={14} />
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="p-6 space-y-4">
               {error && (
-                <div className="px-3 py-2 text-sm text-gray-800 border-l-4 border-black rounded-md bg-gray-100">
+                <div className="px-3 py-2.5 text-sm text-gray-800 border-l-4 border-black rounded-lg bg-gray-100">
                   {error}
                 </div>
               )}
@@ -1233,24 +1548,22 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
               <div>
                 <label className={labelCls}>Assigned by</label>
                 <div className="relative">
-                  <FaUser className="absolute text-gray-400 -translate-y-1/2 left-3 top-1/2" size={11} />
+                  <span className="absolute -translate-y-1/2 left-2.5 top-1/2">
+                    <Avatar name={form.id ? form.assigned_by || me : me} size="w-6 h-6 text-[9px]" />
+                  </span>
                   <input
                     type="text"
                     value={form.id ? form.assigned_by || me : me}
                     readOnly
                     placeholder="Loading user..."
-                    className={`${inputCls} pl-9 bg-gray-50 text-gray-600 cursor-not-allowed`}
+                    className={`${inputCls} pl-11 bg-gray-50 text-gray-600 cursor-not-allowed`}
                   />
                 </div>
               </div>
 
               <div>
                 <label className={labelCls}>Job Type</label>
-                <select
-                  value={form.task_type}
-                  onChange={(e) => onTypeChange(e.target.value)}
-                  className={inputCls}
-                >
+                <select value={form.task_type} onChange={(e) => onTypeChange(e.target.value)} className={inputCls}>
                   {TASK_TYPES.map((t) => (
                     <option key={t.value} value={t.value}>
                       {t.label}
@@ -1260,9 +1573,7 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
               </div>
 
               <div>
-                <label className={labelCls}>
-                  {form.task_type === "other" ? "Other (please specify) *" : "Title *"}
-                </label>
+                <label className={labelCls}>{form.task_type === "other" ? "Other (please specify) *" : "Title *"}</label>
                 <input
                   type="text"
                   value={form.title}
@@ -1292,12 +1603,10 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
                     autoComplete="off"
                   />
                   {showClientDrop && (
-                    <div className="absolute left-0 right-0 z-50 mt-1 overflow-y-auto bg-white border border-gray-200 rounded-lg shadow-lg max-h-56">
+                    <div className="absolute left-0 right-0 z-50 mt-1 overflow-y-auto bg-white border border-gray-200 shadow-xl rounded-xl max-h-56">
                       {clients
                         .filter((c) =>
-                          clientLabel(c)
-                            .toLowerCase()
-                            .includes((form.target_client_name || "").toLowerCase())
+                          clientLabel(c).toLowerCase().includes((form.target_client_name || "").toLowerCase())
                         )
                         .slice(0, 20)
                         .map((c) => (
@@ -1309,7 +1618,7 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
                               setForm((f) => ({ ...f, target_client_name: clientLabel(c) }));
                               setShowClientDrop(false);
                             }}
-                            className="w-full px-3 py-2 text-left border-b border-gray-100 hover:bg-gray-100 last:border-0"
+                            className="w-full px-3 py-2.5 text-left border-b border-gray-100 hover:bg-gray-100 last:border-0"
                           >
                             <p className="text-sm text-gray-800">{clientLabel(c)}</p>
                             <p className="font-mono text-[10px] text-gray-400">{c.client_id}</p>
@@ -1380,9 +1689,9 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
                       type="button"
                       key={p.value}
                       onClick={() => setForm((f) => ({ ...f, priority: p.value }))}
-                      className={`flex-1 py-2 text-xs font-semibold rounded-md border transition ${
+                      className={`flex-1 py-2.5 text-xs font-semibold rounded-lg border transition ${
                         form.priority === p.value
-                          ? "border-black bg-black text-white"
+                          ? "border-black bg-black text-white shadow-sm"
                           : "border-gray-300 text-gray-600 hover:bg-gray-100"
                       }`}
                     >
@@ -1392,7 +1701,7 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
                 </div>
               </div>
 
-              <div className="flex gap-3 pt-3 border-t border-gray-200">
+              <div className="flex gap-3 pt-4 border-t border-gray-200">
                 <button type="button" onClick={() => setShowModal(false)} className={`${btnOutline} flex-1 h-10 text-sm`}>
                   Cancel
                 </button>

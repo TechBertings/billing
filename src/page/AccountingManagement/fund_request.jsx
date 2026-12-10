@@ -554,38 +554,60 @@ export default function FundRequest({ currentUser, onClose, onSaved }) {
   );
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Top bar */}
-      <div className="sticky top-0 z-20 flex items-center justify-between px-6 py-4 bg-white border-b border-gray-100">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={onClose}
-            className="p-2 text-gray-400 transition rounded-md hover:text-gray-600 hover:bg-gray-100"
-          >
-            <FaArrowLeft size={14} />
-          </button>
-          <div
-            className="flex items-center justify-center rounded-full w-9 h-9"
-            style={{ background: "#e8f5ec" }}
-          >
-            <FaMoneyCheckAlt size={14} style={{ color: GREEN }} />
-          </div>
-          <div>
-            <h1 className="text-sm font-semibold text-gray-800">
-              Fund Request Slip
-            </h1>
-            <p className="font-mono text-xs text-gray-400">No. {slipNumber}</p>
+       <div className="min-h-screen bg-gray-50">
+      {/* HEADER */}
+      <div className="px-6 pt-6">
+        <div
+          className="relative overflow-hidden rounded-2xl"
+          style={{
+            background:
+              "linear-gradient(120deg, #14240a 0%, #2a4a0c 55%, #4d7c0f 130%)",
+          }}
+        >
+          <div className="absolute rounded-full -right-10 -top-16 w-64 h-64 opacity-[0.07] bg-white" />
+          <div className="absolute rounded-full right-40 -bottom-24 w-56 h-56 opacity-[0.05] bg-white" />
+
+          <div className="relative flex flex-wrap items-center justify-between gap-4 px-6 py-5">
+            <div className="flex items-center gap-4">
+          
+              <div>
+                <p className="text-[11px] font-semibold tracking-widest uppercase text-white/50">
+                  Cash Management
+                </p>
+                <h1 className="mt-1 text-2xl font-semibold leading-tight text-white">
+                  Fund Request Slip
+                </h1>
+                <p className="text-sm text-white/60 mt-0.5">
+                  Request funds for operating expenses or client remittances.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="px-4 py-2 border rounded-xl bg-white/10 border-white/10 backdrop-blur">
+                <p className="text-[11px] font-medium text-white/60">Slip No.</p>
+                <p className="font-mono text-lg font-semibold text-white">
+                  {slipNumber}
+                </p>
+              </div>
+              <div className="px-4 py-2 border rounded-xl bg-white/10 border-white/10 backdrop-blur">
+                <p className="text-[11px] font-medium text-white/60">Total</p>
+                <p className="font-mono text-lg font-semibold text-white">
+                  ₱{fmt(total)}
+                </p>
+              </div>
+              <button
+                onClick={handleSubmit}
+                disabled={saving}
+                className="flex items-center gap-2 px-5 py-3 text-sm font-semibold transition bg-white rounded-xl hover:bg-white/90 disabled:opacity-50"
+                style={{ color: GREEN }}
+              >
+                <FaFileSignature size={12} />
+                {saving ? "Saving..." : "Submit Request"}
+              </button>
+            </div>
           </div>
         </div>
-        <button
-          onClick={handleSubmit}
-          disabled={saving}
-          className="flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white transition rounded-md disabled:opacity-50"
-          style={{ background: GREEN }}
-        >
-          <FaFileSignature size={12} />
-          {saving ? "Saving..." : "Submit Request"}
-        </button>
       </div>
 
       {/* Message */}

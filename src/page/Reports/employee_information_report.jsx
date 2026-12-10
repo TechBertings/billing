@@ -13,6 +13,8 @@ import {
   FaCheck,
 } from "react-icons/fa";
 import { exportTablePDF } from "../../utils/report_pdf";
+import PageHeader, { HeaderButton } from "../../components/page_header";
+import { Sk } from "../../components/skeleton";
 
 const GREEN = "#1a5c2e";
 const LIGHT_GREEN = "#e8f5ec";
@@ -448,57 +450,47 @@ export default function EmployeeInformationReport() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      {/* Top bar */}
-      <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-4 bg-white border-b border-gray-100 print:hidden">
-        <div className="flex items-center gap-3">
-          <div
-            className="flex items-center justify-center rounded-full w-9 h-9"
-            style={{ background: LIGHT_GREEN }}
-          >
-            <FaUsers size={14} style={{ color: GREEN }} />
-          </div>
-          <div>
-            <h1 className="text-sm font-semibold text-gray-800">
-              Employee Information Report
-            </h1>
-            <p className="text-xs text-gray-400">
-              Employees per client — {totalEmployees} employee
-              {totalEmployees === 1 ? "" : "s"} across {groups.length} client
-              {groups.length === 1 ? "" : "s"}
-            </p>
-          </div>
-        </div>
-        <div className="flex gap-2">
-          <button
+       <div className="print:hidden">
+        <PageHeader
+          eyebrow="Reports"
+          title="Employee Information Report"
+          subtitle="Employees per client, with their government numbers and employment dates."
+          loading={loading}
+          stats={[
+            { label: "Employees", value: totalEmployees.toLocaleString() },
+            { label: "Clients", value: groups.length.toLocaleString() },
+          ]}
+        >
+          <HeaderButton
+            icon={<FaSyncAlt size={12} className={loading ? "animate-spin" : ""} />}
             onClick={load}
             disabled={loading}
-            className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-gray-600 transition border border-gray-200 rounded-md hover:bg-gray-50 disabled:opacity-50"
           >
-            <FaSyncAlt size={11} className={loading ? "animate-spin" : ""} />
             Refresh
-          </button>
-          <button
+          </HeaderButton>
+          <HeaderButton
+            icon={<FaFileExcel size={12} />}
             onClick={exportExcel}
             disabled={loading || totalEmployees === 0}
-            className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-white transition rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40"
           >
-            <FaFileExcel size={11} /> Excel
-          </button>
-          <button
+            Excel
+          </HeaderButton>
+          <HeaderButton
+            icon={<FaFilePdf size={12} />}
             onClick={exportPDF}
             disabled={loading || pdfBusy || totalEmployees === 0}
-            className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-white transition bg-red-600 rounded-md hover:bg-red-700 disabled:opacity-40"
           >
-            <FaFilePdf size={11} /> {pdfBusy ? "Generating..." : "PDF"}
-          </button>
-          <button
+            {pdfBusy ? "Generating..." : "PDF"}
+          </HeaderButton>
+          <HeaderButton
+            variant="solid"
+            icon={<FaPrint size={12} />}
             onClick={() => window.print()}
-            className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-white transition rounded-md"
-            style={{ background: GREEN }}
+            disabled={loading || totalEmployees === 0}
           >
-            <FaPrint size={11} /> Print
-          </button>
-        </div>
+            Print
+          </HeaderButton>
+        </PageHeader>
       </div>
 
       {error && (
@@ -557,11 +549,47 @@ export default function EmployeeInformationReport() {
         </div>
 
         {/* Groups */}
-        {loading ? (
-          <div className="flex flex-col items-center justify-center gap-2 py-16 bg-white border border-gray-100 rounded-xl">
-            <div className="w-5 h-5 border-2 border-green-600 rounded-full border-t-transparent animate-spin" />
-            <p className="text-xs text-gray-400">Loading employees...</p>
-          </div>
+              {loading ? (
+          Array.from({ length: 2 }, (_, g) => (
+            <div key={g} className="overflow-hidden bg-white border border-gray-100 rounded-xl">
+              <div
+                className="flex items-center justify-between px-4 py-2.5 border-b border-gray-100"
+                style={{ background: LIGHT_GREEN }}
+              >
+                <div className="space-y-1.5">
+                  <Sk className="h-3.5 w-48" />
+                  <Sk className="w-32 h-2.5" />
+                </div>
+                <Sk className="w-20 h-3" />
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="text-gray-500 bg-gray-50">
+                    <tr>
+                      <th className="px-3 py-2.5 text-left font-semibold">#</th>
+                      {COLS.map((c) => (
+                        <th key={c.key} className="px-3 py-2.5 text-left font-semibold whitespace-nowrap">
+                          {c.label}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-50">
+                    {Array.from({ length: 4 }, (_, i) => (
+                      <tr key={i}>
+                        <td className="px-3 py-3"><Sk className="w-4 h-3" /></td>
+                        {COLS.map((c) => (
+                          <td key={c.key} className="px-3 py-3">
+                            <Sk className={`h-3 ${c.key === "emp_name" ? "w-40" : "w-24"}`} />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))
         ) : groups.length === 0 ? (
           <div className="py-16 text-center bg-white border border-gray-100 rounded-xl">
             <p className="text-sm text-gray-400">

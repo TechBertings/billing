@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { supabase } from "../../lib/supabaseClient";
 import { FaPrint, FaFilePdf, FaPlus, FaTrash, FaClone, FaTimes, FaEye, FaUser, FaSave} from "react-icons/fa";
+import PageHeader, { HeaderButton } from "../../components/page_header";
 
 const GREEN = "#1a5c2e";
 const LIGHT_GREEN = "#e8f5ec";
@@ -632,58 +633,47 @@ const pickClient = async (c) => {
 
  
 
-{/* Top bar */}
-<div className="sticky top-0 z-10 bg-white border-b border-gray-200 shadow-sm">
-  <div className="flex items-center justify-between max-w-6xl gap-4 px-6 mx-auto h-16">
-    <h1 className="text-lg font-semibold tracking-tight text-gray-800">
-      Transmittal Form
-    </h1>
-
-      <div className="flex items-center gap-2">
-      {tfNo && (
-        <span className={`px-2.5 py-1 text-xs font-semibold rounded-full ${isSaved ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>
-          {tfNo} · {isSaved ? "Saved" : "Unsaved changes"}
-        </span>
-      )}
-      <button
-        onClick={handleNew}
-        className="flex items-center gap-2 h-9 px-4 text-sm font-medium text-gray-700 transition bg-white border border-gray-300 rounded-lg hover:bg-gray-50"
-      >
-        <FaPlus size={11} /> New
-      </button>
-      <button
-        onClick={() => setShowPreview(true)}
-        className="flex items-center gap-2 h-9 px-4 text-sm font-medium text-gray-700 transition bg-white border border-gray-300 rounded-lg hover:bg-gray-50"
-      >
-        <FaEye size={12} /> Preview
-      </button>
-      <button
-        onClick={handleSave}
-        disabled={saving || isSaved}
-        className="flex items-center gap-2 h-9 px-4 text-sm font-medium text-white transition bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-40"
-      >
-        <FaSave size={12} /> {saving ? "Saving..." : savedId ? "Update" : "Save"}
-      </button>
-      <button
-        onClick={exportPDF}
-        disabled={pdfBusy || !isSaved}
-        title={!isSaved ? "Save first" : ""}
-        className="flex items-center gap-2 h-9 px-4 text-sm font-medium text-red-600 transition bg-white border border-red-200 rounded-lg hover:bg-red-50 disabled:opacity-40"
-      >
-        <FaFilePdf size={12} /> {pdfBusy ? "Generating..." : "Export PDF"}
-      </button>
-      <button
-        onClick={handlePrint}
-        disabled={!isSaved}
-        title={!isSaved ? "Save first" : ""}
-        className="flex items-center gap-2 h-9 px-4 text-sm font-medium text-white transition rounded-lg shadow-sm hover:opacity-90 disabled:opacity-40"
-        style={{ background: GREEN }}
-      >
-        <FaPrint size={12} /> Print
-      </button>
-    </div>
-  </div>
-</div>
+<PageHeader
+  eyebrow="Reports"
+  title="Transmittal Form"
+  subtitle="Prepare, save and print transmittal forms for client documents."
+  loading={saving || pdfBusy}
+  stats={[
+    { label: "TF No.", value: tfNo || "—" },
+    { label: "Status", value: !savedId ? "Draft" : isSaved ? "Saved" : "Unsaved changes" },
+  ]}
+>
+  <HeaderButton icon={<FaPlus size={12} />} onClick={handleNew}>
+    New
+  </HeaderButton>
+  <HeaderButton icon={<FaEye size={12} />} onClick={() => setShowPreview(true)}>
+    Preview
+  </HeaderButton>
+  <HeaderButton
+    icon={<FaSave size={12} />}
+    onClick={handleSave}
+    disabled={saving || isSaved}
+  >
+    {saving ? "Saving..." : savedId ? "Update" : "Save"}
+  </HeaderButton>
+  <HeaderButton
+    icon={<FaFilePdf size={12} />}
+    onClick={exportPDF}
+    disabled={pdfBusy || !isSaved}
+    title={!isSaved ? "Save first" : ""}
+  >
+    {pdfBusy ? "Generating..." : "PDF"}
+  </HeaderButton>
+  <HeaderButton
+    variant="solid"
+    icon={<FaPrint size={12} />}
+    onClick={handlePrint}
+    disabled={!isSaved}
+    title={!isSaved ? "Save first" : ""}
+  >
+    Print
+  </HeaderButton>
+</PageHeader>
 
 <div className="max-w-6xl px-6 pt-5 mx-auto">
   {error && (

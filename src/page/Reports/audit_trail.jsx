@@ -19,6 +19,8 @@ import {
   FaMinusCircle,
   FaExchangeAlt,
 } from "react-icons/fa";
+import PageHeader, { HeaderButton } from "../../components/page_header";
+import { Sk } from "../../components/skeleton";
 
 const GREEN = "#1a5c2e";
 const RED = "#c0392b";
@@ -460,44 +462,33 @@ export default function AuditTrail() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      {/* TOP BAR / FILTERS */}
-      <div className="sticky top-0 z-10 px-6 py-4 bg-white border-b border-gray-200">
-        <div className="flex items-center justify-between gap-3 mb-4">
-          <div className="flex items-center gap-3">
-            <div
-              className="flex items-center justify-center rounded-full w-9 h-9"
-              style={{ background: "#e8f5ec" }}
-            >
-              <FaHistory size={14} style={{ color: GREEN }} />
-            </div>
-            <div>
-              <h1 className="text-sm font-semibold text-gray-800">Audit Trail</h1>
-              <p className="text-xs text-gray-400">
-                Who did what and when: statements, items, payments and reversals
-              </p>
-            </div>
-          </div>
-          <div className="flex gap-2">
-            <button
-              onClick={load}
-              disabled={loading}
-              className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-gray-600 transition border border-gray-200 rounded-md hover:bg-gray-50 disabled:opacity-50"
-            >
-              <FaSync size={11} className={loading ? "animate-spin" : ""} />
-              Refresh
-            </button>
-            <button
-              onClick={exportCsv}
-              disabled={exporting || loading || total === 0}
-              className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-white transition rounded-md disabled:opacity-40"
-              style={{ background: GREEN }}
-            >
-              <FaDownload size={11} /> {exporting ? "Exporting..." : "Export CSV"}
-            </button>
-          </div>
-        </div>
+      <PageHeader
+        eyebrow="Reports"
+        title="Audit Trail"
+        subtitle="Who did what and when: statements, items, payments and reversals."
+        loading={loading}
+        stats={[{ label: "Entries", value: total.toLocaleString() }]}
+      >
+        <HeaderButton
+          icon={<FaSync size={12} className={loading ? "animate-spin" : ""} />}
+          onClick={load}
+          disabled={loading}
+        >
+          Refresh
+        </HeaderButton>
+        <HeaderButton
+          variant="solid"
+          icon={<FaDownload size={12} />}
+          onClick={exportCsv}
+          disabled={exporting || loading || total === 0}
+        >
+          {exporting ? "Exporting..." : "Export CSV"}
+        </HeaderButton>
+      </PageHeader>
 
-        <div className="flex flex-wrap items-end gap-3">
+      {/* FILTERS */}
+      <div className="px-6 pt-6">
+        <div className="flex flex-wrap items-end gap-3 p-4 bg-white border border-gray-200 rounded-lg">
           {/* Search */}
           <div className="min-w-[200px]">
             <label className={labelCls}>SOA / Invoice no.</label>
@@ -628,7 +619,7 @@ export default function AuditTrail() {
 
           <div className="w-40">
             <label className={labelCls}>User</label>
-            <input
+                     <input
               type="text"
               value={actorFilter}
               onChange={(e) => setActorFilter(e.target.value)}
@@ -660,9 +651,34 @@ export default function AuditTrail() {
             </p>
           </div>
 
-          {loading ? (
-            <div className="flex justify-center py-16">
-              <div className="w-5 h-5 border-2 border-blue-500 rounded-full border-t-transparent animate-spin" />
+                {loading ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="text-gray-500 bg-gray-50">
+                  <tr>
+                    <th className="px-3 py-2.5 font-medium text-left w-44">When</th>
+                    <th className="px-3 py-2.5 font-medium text-left w-48">Event</th>
+                    <th className="px-3 py-2.5 font-medium text-left">Reference</th>
+                    <th className="px-3 py-2.5 font-medium text-left">Client</th>
+                    <th className="px-3 py-2.5 font-medium text-right">Amount</th>
+                    <th className="px-3 py-2.5 font-medium text-left">By</th>
+                    <th className="w-8" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {Array.from({ length: 8 }, (_, i) => (
+                    <tr key={i} className="border-t border-gray-50">
+                      <td className="px-3 py-3"><Sk className="w-32 h-3" /></td>
+                      <td className="px-3 py-3"><Sk className="w-28 h-5 rounded-full" /></td>
+                      <td className="px-3 py-3"><Sk className="w-24 h-3" /></td>
+                      <td className="px-3 py-3"><Sk className="h-3 w-36" /></td>
+                      <td className="px-3 py-3"><Sk className="w-20 h-3 ml-auto" /></td>
+                      <td className="px-3 py-3"><Sk className="w-16 h-3" /></td>
+                      <td className="px-3 py-3" />
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           ) : rows.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 py-16 text-gray-300">

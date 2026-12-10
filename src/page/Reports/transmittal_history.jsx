@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { supabase } from "../../lib/supabaseClient";
 import { FaSearch, FaSync, FaEye, FaPrint, FaFilePdf, FaTimes, FaCopy } from "react-icons/fa";
+import PageHeader, { HeaderButton } from "../../components/page_header";
+import { Sk } from "../../components/skeleton";
 import {
   longDate,
   loadScript,
@@ -176,21 +178,22 @@ export default function TransmittalHistory() {
     <div className="min-h-screen bg-gray-50 print:bg-white print:min-h-0">
       <style>{CSS}</style>
 
-      {/* TOP BAR */}
-      <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-3.5 bg-white border-b border-gray-200 print:hidden">
-        <div>
-          <h1 className="text-base font-semibold text-gray-800">Transmittal Records</h1>
-          <p className="text-xs text-gray-400 mt-0.5">
-                       All saved transmittals. Click a row to view the form and its history.
-          </p>
-        </div>
-        <button
-          onClick={load}
-          disabled={loading}
-          className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-gray-600 transition border border-gray-200 rounded-md hover:bg-gray-50 disabled:opacity-50"
+         <div className="print:hidden">
+        <PageHeader
+          eyebrow="Reports"
+          title="Transmittal Records"
+          subtitle="All saved transmittals. Click a row to view the form and its history."
+          loading={loading}
+          stats={[{ label: "Transmittals", value: total.toLocaleString() }]}
         >
-          <FaSync size={11} className={loading ? "animate-spin" : ""} /> Refresh
-        </button>
+          <HeaderButton
+            icon={<FaSync size={12} className={loading ? "animate-spin" : ""} />}
+            onClick={load}
+            disabled={loading}
+          >
+            Refresh
+          </HeaderButton>
+        </PageHeader>
       </div>
 
       <div className="px-6 py-6 space-y-5 print:hidden">
@@ -248,11 +251,20 @@ export default function TransmittalHistory() {
                 </tr>
               </thead>
               <tbody>
-                {loading && (
-                  <tr>
-                    <td colSpan={9} className="py-10 text-center text-gray-400">Loading...</td>
-                  </tr>
-                )}
+                         {loading &&
+                  Array.from({ length: 8 }, (_, i) => (
+                    <tr key={i} className="border-t border-gray-100">
+                      <td className="px-4 py-3"><Sk className="w-20 h-3" /></td>
+                      <td className="px-4 py-3"><Sk className="w-28 h-3" /></td>
+                      <td className="px-4 py-3"><Sk className="h-3 w-44" /></td>
+                      <td className="px-4 py-3"><Sk className="h-3 w-40" /></td>
+                      <td className="px-4 py-3"><Sk className="w-6 h-3 ml-auto" /></td>
+                      <td className="px-4 py-3"><Sk className="w-6 h-3 ml-auto" /></td>
+                      <td className="px-4 py-3"><Sk className="w-6 h-3 ml-auto" /></td>
+                      <td className="px-4 py-3"><Sk className="w-32 h-3" /></td>
+                      <td className="px-2 py-3" />
+                    </tr>
+                  ))}
                 {!loading && items.length === 0 && (
                   <tr>
                     <td colSpan={9} className="py-10 text-center text-gray-400">

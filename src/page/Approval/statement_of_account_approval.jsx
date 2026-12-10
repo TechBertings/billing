@@ -8,6 +8,8 @@ import {
 } from 'react-icons/fa';
 import { LOGO_B64 } from '../../logo_b64';
 import { useApprovalPermission } from '../../hooks/approval_permission';
+import PageHeader, { HeaderButton } from '../../components/page_header';
+import { Sk } from '../../components/skeleton';
 
 // ── reuse same fmt helper ──
 function fmt(n) {
@@ -478,6 +480,10 @@ export default function SOAApproval({ currentUser }) {
       );
       const result = await res.json();
       if (!res.ok) throw new Error(result.error || 'Failed to send email');
+      await supabase
+  .from('billing_statements')
+  .update({ emailed_at: new Date().toISOString() })
+  .eq('id', soa.id);
 
       setMessage(`✅ SOA ${soa.soa_number} approved and emailed to ${clientEmail}!`);
       setMessageType('success');
@@ -547,27 +553,24 @@ export default function SOAApproval({ currentUser }) {
   return (
     <div className="min-h-screen bg-gray-50">
 
-      {/* ── TOP BAR ── */}
-      <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-3.5 bg-white border-b border-gray-200">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center justify-center w-8 h-8 bg-gray-100 rounded-lg">
-            <FaFileInvoiceDollar size={14} className="text-black" />
-          </div>
-          <div>
-            <h1 className="text-base font-semibold text-gray-800">SOA Approval Queue</h1>
-            <p className="text-xs text-gray-400 mt-0.5">Review and approve pending statements of account</p>
-          </div>
-        </div>
-       <button
-  onClick={fetchSOAs}
-  disabled={loading}
-  title="Refresh"
-  aria-label="Refresh"
-  className="flex items-center justify-center w-8 h-8 text-gray-500 transition border border-gray-200 rounded-md hover:bg-gray-50 hover:text-gray-700 disabled:opacity-50"
->
-  <FaSyncAlt size={12} className={loading ? 'animate-spin' : ''} />
-</button>
-      </div>
+       <PageHeader
+        eyebrow="Approvals"
+        title="SOA Approval Queue"
+        subtitle="Review and approve pending statements of account."
+        loading={loading}
+        stats={[
+          { label: 'Pending', value: pendingCount.toLocaleString() },
+          { label: 'Approved', value: approvedCount.toLocaleString() },
+        ]}
+      >
+        <HeaderButton
+          icon={<FaSyncAlt size={12} className={loading ? 'animate-spin' : ''} />}
+          onClick={fetchSOAs}
+          disabled={loading}
+        >
+          Refresh
+        </HeaderButton>
+      </PageHeader>
 
       {/* ── MESSAGE ── */}
       {message && (

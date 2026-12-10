@@ -1,7 +1,28 @@
 import React from "react";
 import { inputCls, selectCls, Field } from "./shared_ui";
 
-
+function SelectInput({ name, value, onChange, disabled, options, optionKey, placeholder, required = false }) {
+  return (
+    <select
+      name={name}
+      value={value}
+      onChange={onChange}
+      className={`${selectCls} ${!value ? "text-slate-400" : ""}`}
+      disabled={disabled}
+    >
+      {required ? (
+        <option value="" disabled hidden>{placeholder}</option>
+      ) : (
+        <option value="">{placeholder}</option>
+      )}
+      {options.map((o) => (
+        <option key={o.id} value={o[optionKey]} className="text-slate-900">
+          {o[optionKey]}
+        </option>
+      ))}
+    </select>
+  );
+}
 export default function Step2BusinessInfo({ formData, handleChange, dropdowns, ddLoading }) {
   const isSoleProp = formData.business_registration === "Sole Proprietor";
 
@@ -32,20 +53,15 @@ export default function Step2BusinessInfo({ formData, handleChange, dropdowns, d
       </Field>
 
       <Field label="Line of Business">
-        <select
-          name="line_of_business"
-          value={formData.line_of_business}
-          onChange={handleChange}
-          className={selectCls}
-          disabled={ddLoading}
-        >
-          <option value="">— Select —</option>
-          {dropdowns.line_of_business.map((o) => (
-            <option key={o.id} value={o.line_of_business}>
-              {o.line_of_business}
-            </option>
-          ))}
-        </select>
+  <SelectInput
+  name="line_of_business"
+  value={formData.line_of_business}
+  onChange={handleChange}
+  disabled={ddLoading}
+  options={dropdowns.line_of_business}
+  optionKey="line_of_business"
+  placeholder="Select line of business"
+/>
       </Field>
 
       {/* Sole Proprietor → First / Middle / Last Name | Others → Business Name */}

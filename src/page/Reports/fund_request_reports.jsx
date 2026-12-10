@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { supabase } from "../../lib/supabaseClient";
 import {
-  FaCoins,
   FaSearch,
   FaTimes,
   FaChevronDown,
@@ -12,8 +11,6 @@ import {
   FaFilePdf,
 } from "react-icons/fa";
 import { exportTablePDF } from "../../utils/report_pdf";
-
-const GREEN = "#1a5c2e";
 
 function fmt(n) {
   return Number(n || 0).toLocaleString("en-PH", {
@@ -54,6 +51,24 @@ const PDF_COLS = [
 
 const pageBtn =
   "px-2.5 py-1 text-[11px] border border-gray-200 rounded-md hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed transition";
+
+// ── Skeleton loading (same shimmer as Undeposited Funds) ──
+const Sk = ({ className = "", style }) => (
+  <div className={`dash-shimmer rounded ${className}`} style={style} />
+);
+
+const ShimmerStyle = () => (
+  <style>{`
+    @keyframes dashShimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+    .dash-shimmer {
+      background: #e9edf1;
+      background-image: linear-gradient(90deg, #e9edf1 0px, #f6f8fa 80px, #e9edf1 160px);
+      background-size: 800px 100%;
+      background-repeat: no-repeat;
+      animation: dashShimmer 1.4s linear infinite;
+    }
+  `}</style>
+);
 
 export default function FundRequestReports() {
   const [loading, setLoading] = useState(true);
@@ -317,183 +332,210 @@ export default function FundRequestReports() {
 
   return (
     <div className="flex flex-col h-screen bg-gray-50 print:h-auto print:block print:bg-white">
-      {/* TOP BAR */}
-      <div className="flex-shrink-0 px-6 py-4 bg-white border-b border-gray-200 print:hidden">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center justify-center bg-gray-100 rounded-full w-9 h-9">
-              <FaCoins size={14} className="text-gray-500" />
-            </div>
-            <h1 className="text-sm font-semibold text-gray-800">Fund Request Report</h1>
-          </div>
+      <ShimmerStyle />
 
-          <div className="flex gap-2">
-            <button
-              onClick={exportExcel}
-              disabled={exportDisabled}
-              className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-white transition rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40"
-            >
-              <FaFileExcel size={11} /> Excel
-            </button>
-            <button
-              onClick={exportPDF}
-              disabled={exportDisabled || pdfBusy}
-              className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-white transition bg-red-600 rounded-md hover:bg-red-700 disabled:opacity-40"
-            >
-              <FaFilePdf size={11} /> {pdfBusy ? "Generating..." : "PDF"}
-            </button>
-            <button
-              onClick={() => window.print()}
-              disabled={exportDisabled}
-              className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-white transition rounded-md disabled:opacity-40"
-              style={{ background: GREEN }}
-            >
-              <FaPrint size={11} /> Print
-            </button>
-          </div>
-        </div>
+      {/* HEADER (same style as Undeposited Funds) */}
+      <div className="flex-shrink-0 px-6 pt-6 print:hidden">
+        <div
+          className="relative overflow-hidden rounded-2xl"
+          style={{
+            background:
+              "linear-gradient(120deg, #14240a 0%, #2a4a0c 55%, #4d7c0f 130%)",
+          }}
+        >
+          <div className="absolute rounded-full -right-10 -top-16 w-64 h-64 opacity-[0.07] bg-white" />
+          <div className="absolute rounded-full right-40 -bottom-24 w-56 h-56 opacity-[0.05] bg-white" />
 
-        {/* Pool balance cards */}
-        <div className="grid max-w-xl grid-cols-2 gap-3 mb-4">
-          {["income", "remittance"].map((pool) => (
-            <div key={pool} className="px-4 py-3 bg-gray-100 border border-gray-200 rounded-xl">
-              <p className="text-[10px] font-semibold tracking-wide text-gray-500 uppercase">
-                {POOL_META[pool].label}
+          <div className="relative flex flex-wrap items-center justify-between gap-4 px-6 py-5">
+            <div>
+              <p className="text-[11px] font-semibold tracking-widest uppercase text-white/50">
+                Reports
               </p>
-              <p className="font-mono text-lg font-bold text-gray-800">
-                ₱{fmt(poolBalances[pool])}
+              <h1 className="mt-1 text-2xl font-semibold leading-tight text-white">
+                Fund Request Report
+              </h1>
+              <p className="text-sm text-white/60 mt-0.5">
+                Approved fund requests drawn from the income and remittance pools.
               </p>
             </div>
-          ))}
-        </div>
 
-        {/* Pool tabs */}
-        <div className="flex flex-wrap gap-2 mb-3">
-          {POOL_TABS.map((p) => (
-            <button
-              key={p}
-              onClick={() => setPoolTab(p)}
-              className={`px-3 py-1.5 rounded-md border text-xs font-semibold transition ${
-                poolTab === p
-                  ? "border-gray-400 bg-gray-100 text-gray-800"
-                  : "border-gray-100 text-gray-500 hover:bg-gray-50"
-              }`}
-            >
-              {p === "all" ? "All" : POOL_META[p].label}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Client picker */}
-          <div className="relative" ref={pickerRef}>
-            <button
-              onClick={() => setShowPicker((v) => !v)}
-              className="flex items-center gap-2 px-3 py-2 text-sm text-gray-700 bg-white border border-gray-200 rounded-md hover:bg-gray-50 min-w-[220px] justify-between"
-            >
-              <span className="truncate">
-                {selectedClient ? selectedClient : "Select client *"}
-              </span>
-              <FaChevronDown size={10} className="text-gray-400" />
-            </button>
-            {showPicker && (
-              <div className="absolute left-0 z-30 mt-1 bg-white border border-gray-200 rounded-lg shadow-xl w-80">
-                <div className="p-2 border-b border-gray-100">
-                  <input
-                    type="text"
-                    autoFocus
-                    value={pickSearch}
-                    onChange={(e) => setPickSearch(e.target.value)}
-                    placeholder="Find client..."
-                    className="w-full px-2.5 py-1.5 text-xs border border-gray-200 rounded-md focus:outline-none focus:border-gray-400"
-                  />
-                </div>
-                <div className="overflow-y-auto max-h-64">
-                  {visibleOptions.length === 0 && (
-                    <p className="px-3 py-4 text-xs text-center text-gray-400">No clients found</p>
+            <div className="flex flex-wrap items-center gap-3">
+              {["income", "remittance"].map((pool) => (
+                <div
+                  key={pool}
+                  className="px-4 py-2 border rounded-xl bg-white/10 border-white/10 backdrop-blur"
+                >
+                  <p className="text-[11px] font-medium text-white/60">
+                    {POOL_META[pool].label}
+                  </p>
+                  {loading ? (
+                    <Sk className="h-6 mt-0.5 w-28 !bg-white/20 !bg-none" />
+                  ) : (
+                    <p className="font-mono text-lg font-semibold text-white">
+                      ₱{fmt(poolBalances[pool])}
+                    </p>
                   )}
-                  {visibleOptions.map((c) => (
-                    <button
-                      key={c}
-                      onClick={() => {
-                        setSelectedClient(c);
-                        setShowPicker(false);
-                        setPickSearch("");
-                      }}
-                      className={`block w-full px-3 py-2 text-xs text-left hover:bg-gray-50 ${
-                        selectedClient === c ? "bg-gray-100 font-semibold text-gray-800" : "text-gray-700"
-                      }`}
-                    >
-                      {c}
-                    </button>
-                  ))}
                 </div>
+              ))}
+
+              <button
+                onClick={exportExcel}
+                disabled={exportDisabled}
+                className="flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white transition border rounded-md bg-white/10 border-white/20 hover:bg-white/20 disabled:opacity-40"
+              >
+                <FaFileExcel size={12} /> Excel
+              </button>
+              <button
+                onClick={exportPDF}
+                disabled={exportDisabled || pdfBusy}
+                className="flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white transition border rounded-md bg-white/10 border-white/20 hover:bg-white/20 disabled:opacity-40"
+              >
+                <FaFilePdf size={12} /> {pdfBusy ? "Generating..." : "PDF"}
+              </button>
+              <button
+                onClick={() => window.print()}
+                disabled={exportDisabled}
+                className="flex items-center gap-2 px-5 py-2.5 text-sm font-semibold transition bg-white rounded-md hover:bg-gray-100 disabled:opacity-40"
+                style={{ color: "#14240a" }}
+              >
+                <FaPrint size={12} /> Print
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* FILTERS */}
+      <div className="flex-shrink-0 px-6 pt-5 print:hidden">
+        <div className="p-4 bg-white border border-gray-200 rounded-lg">
+          {/* Pool tabs */}
+          <div className="flex flex-wrap gap-2 mb-3">
+            {POOL_TABS.map((p) => (
+              <button
+                key={p}
+                onClick={() => setPoolTab(p)}
+                className={`px-3 py-1.5 rounded-md border text-xs font-semibold transition ${
+                  poolTab === p
+                    ? "border-gray-400 bg-gray-100 text-gray-800"
+                    : "border-gray-100 text-gray-500 hover:bg-gray-50"
+                }`}
+              >
+                {p === "all" ? "All" : POOL_META[p].label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Client picker */}
+            <div className="relative" ref={pickerRef}>
+              <button
+                onClick={() => setShowPicker((v) => !v)}
+                className="flex items-center gap-2 px-3 py-2 text-sm text-gray-700 bg-white border border-gray-200 rounded-md hover:bg-gray-50 min-w-[220px] justify-between"
+              >
+                <span className="truncate">
+                  {selectedClient ? selectedClient : "Select client *"}
+                </span>
+                <FaChevronDown size={10} className="text-gray-400" />
+              </button>
+              {showPicker && (
+                <div className="absolute left-0 z-30 mt-1 bg-white border border-gray-200 rounded-lg shadow-xl w-80">
+                  <div className="p-2 border-b border-gray-100">
+                    <input
+                      type="text"
+                      autoFocus
+                      value={pickSearch}
+                      onChange={(e) => setPickSearch(e.target.value)}
+                      placeholder="Find client..."
+                      className="w-full px-2.5 py-1.5 text-xs border border-gray-200 rounded-md focus:outline-none focus:border-gray-400"
+                    />
+                  </div>
+                  <div className="overflow-y-auto max-h-64">
+                    {visibleOptions.length === 0 && (
+                      <p className="px-3 py-4 text-xs text-center text-gray-400">No clients found</p>
+                    )}
+                    {visibleOptions.map((c) => (
+                      <button
+                        key={c}
+                        onClick={() => {
+                          setSelectedClient(c);
+                          setShowPicker(false);
+                          setPickSearch("");
+                        }}
+                        className={`block w-full px-3 py-2 text-xs text-left hover:bg-gray-50 ${
+                          selectedClient === c ? "bg-gray-100 font-semibold text-gray-800" : "text-gray-700"
+                        }`}
+                      >
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Date range */}
+            <div className="flex items-center gap-2">
+              <label className="text-xs text-gray-400">Start Date *</label>
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                max={endDate || undefined}
+                className="px-2 py-2 text-xs border border-gray-200 rounded-md"
+              />
+              <label className="text-xs text-gray-400">End Date *</label>
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                min={startDate || undefined}
+                className="px-2 py-2 text-xs border border-gray-200 rounded-md"
+              />
+              {(startDate || endDate) && (
+                <button onClick={clearDateRange} className="text-gray-300 hover:text-gray-500">
+                  <FaTimes size={11} />
+                </button>
+              )}
+            </div>
+
+            {/* Reference search (only useful after the filters are set) */}
+            <div className="relative flex-1 max-w-xs">
+              <FaSearch className="absolute text-gray-300 -translate-y-1/2 left-3 top-1/2" size={12} />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                disabled={!filtersReady}
+                placeholder="Search ref no..."
+                className="w-full py-2 pr-8 text-sm border border-gray-200 rounded-md pl-9 focus:outline-none focus:border-gray-400 focus:ring-1 focus:ring-gray-100 disabled:bg-gray-50 disabled:cursor-not-allowed"
+              />
+              {search && (
+                <button
+                  onClick={() => setSearch("")}
+                  className="absolute text-gray-300 -translate-y-1/2 right-3 top-1/2 hover:text-gray-500"
+                >
+                  <FaTimes size={11} />
+                </button>
+              )}
+            </div>
+
+            {(selectedClient || startDate || endDate) && (
+              <button onClick={resetFilters} className="text-xs text-gray-500 hover:underline">
+                Reset filters
+              </button>
+            )}
+
+            {filtersReady && (
+              <div className="flex items-center gap-4 ml-auto text-xs text-gray-500">
+                <span>
+                  Total Requested:{" "}
+                  <span className="font-mono font-semibold text-gray-800">
+                    ₱{fmt(totalRequested)}
+                  </span>
+                </span>
               </div>
             )}
           </div>
-
-          {/* Date range */}
-          <div className="flex items-center gap-2">
-            <label className="text-xs text-gray-400">Start Date *</label>
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              max={endDate || undefined}
-              className="px-2 py-2 text-xs border border-gray-200 rounded-md"
-            />
-            <label className="text-xs text-gray-400">End Date *</label>
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              min={startDate || undefined}
-              className="px-2 py-2 text-xs border border-gray-200 rounded-md"
-            />
-            {(startDate || endDate) && (
-              <button onClick={clearDateRange} className="text-gray-300 hover:text-gray-500">
-                <FaTimes size={11} />
-              </button>
-            )}
-          </div>
-
-          {/* Reference search (only useful after the filters are set) */}
-          <div className="relative flex-1 max-w-xs">
-            <FaSearch className="absolute text-gray-300 -translate-y-1/2 left-3 top-1/2" size={12} />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              disabled={!filtersReady}
-              placeholder="Search ref no..."
-              className="w-full py-2 pr-8 text-sm border border-gray-200 rounded-md pl-9 focus:outline-none focus:border-gray-400 focus:ring-1 focus:ring-gray-100 disabled:bg-gray-50 disabled:cursor-not-allowed"
-            />
-            {search && (
-              <button
-                onClick={() => setSearch("")}
-                className="absolute text-gray-300 -translate-y-1/2 right-3 top-1/2 hover:text-gray-500"
-              >
-                <FaTimes size={11} />
-              </button>
-            )}
-          </div>
-
-          {(selectedClient || startDate || endDate) && (
-            <button onClick={resetFilters} className="text-xs text-gray-500 hover:underline">
-              Reset filters
-            </button>
-          )}
-
-          {filtersReady && (
-            <div className="flex items-center gap-4 ml-auto text-xs text-gray-500">
-              <span>
-                Total Requested:{" "}
-                <span className="font-mono font-semibold text-gray-800">
-                  ₱{fmt(totalRequested)}
-                </span>
-              </span>
-            </div>
-          )}
         </div>
       </div>
 
@@ -501,8 +543,29 @@ export default function FundRequestReports() {
       <div className="flex flex-col flex-1 min-h-0 p-6 print:hidden">
         <div className="flex flex-col flex-1 min-h-0 overflow-hidden bg-white border border-gray-200 rounded-lg">
           {loading ? (
-            <div className="flex justify-center py-16">
-              <div className="w-5 h-5 border-2 border-gray-400 rounded-full border-t-transparent animate-spin" />
+            <div className="flex-1 min-h-0 overflow-y-auto">
+              <table className="w-full text-xs">
+                <thead className="text-gray-500 bg-gray-50">
+                  <tr>
+                    <th className="px-4 py-2.5 font-medium text-left">Date</th>
+                    <th className="px-4 py-2.5 font-medium text-left">Pool</th>
+                    <th className="px-4 py-2.5 font-medium text-left">Party</th>
+                    <th className="px-4 py-2.5 font-medium text-left">Reference</th>
+                    <th className="px-4 py-2.5 font-medium text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Array.from({ length: 6 }, (_, i) => (
+                    <tr key={i} className="border-t border-gray-50">
+                      <td className="px-4 py-3"><Sk className="w-20 h-3" /></td>
+                      <td className="px-4 py-3"><Sk className="w-32 h-4 !rounded-full" /></td>
+                      <td className="px-4 py-3"><Sk className="w-44 h-3" /></td>
+                      <td className="px-4 py-3"><Sk className="w-24 h-3" /></td>
+                      <td className="px-4 py-3"><Sk className="w-20 h-3 ml-auto" /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           ) : !filtersReady ? (
             <div className="flex flex-col items-center gap-2 py-16 text-gray-300">

@@ -155,7 +155,8 @@ function buildSOAEmailHTML({
         <td style="padding:4px 8px;color:#555;">${fmtDate(d.period_start)} – ${fmtDate(d.period_end)}</td>
         <td style="padding:4px 8px;text-align:right;font-family:monospace;">${fmtN(d.net_of_vat)}</td>
         <td style="padding:4px 8px;text-align:right;font-family:monospace;">${fmtN(d.vat)}</td>
-        <td style="padding:4px 8px;text-align:right;font-family:monospace;">${fmtN(d.wtax)}</td>
+              <td style="padding:4px 8px;text-align:right;font-family:monospace;">${fmtN(d.wtax)}</td>
+        <td style="padding:4px 8px;text-align:right;font-family:monospace;font-weight:700;">₱${fmtN((Number(d.net_of_vat) || 0) + (Number(d.vat) || 0) + (Number(d.wtax) || 0))}</td>
       </tr>`,
         )
         .join("");
@@ -172,7 +173,8 @@ function buildSOAEmailHTML({
             <th style="padding:4px 8px;text-align:left;color:${green};">Period</th>
             <th style="padding:4px 8px;text-align:right;color:${green};">Net of VAT</th>
             <th style="padding:4px 8px;text-align:right;color:${green};">VAT</th>
-            <th style="padding:4px 8px;text-align:right;color:${green};">WTAX</th>
+                        <th style="padding:4px 8px;text-align:right;color:${green};">WTAX</th>
+            <th style="padding:4px 8px;text-align:right;color:${green};">Amount</th>
           </tr>
         </thead>
         <tbody>${rows}</tbody>
@@ -193,8 +195,8 @@ function buildSOAEmailHTML({
     .map(
       ([k, v]) => `
     <tr style="border-bottom:1px solid ${green};">
-      <td style="padding:5px 10px;color:${green};font-weight:600;background:${lightGreen};white-space:nowrap;border-right:1px solid ${green};">${k}</td>
-      <td style="padding:5px 10px;min-width:160px;color:${k === "" ? "#888" : "#222"};font-style:${k === "" ? "italic" : "normal"};">${v}</td>
+     <td style="padding:5px 6px;width:45%;color:${green};font-weight:600;background:${lightGreen};border-right:1px solid ${green};">${k}</td>
+<td style="padding:5px 6px;word-break:break-word;color:${k === "" ? "#888" : "#222"};font-style:${k === "" ? "italic" : "normal"};">${v}</td>
     </tr>`,
     )
     .join("");
@@ -207,15 +209,14 @@ function buildSOAEmailHTML({
   <title>Statement of Account – ${soaNumber}</title>
 </head>
 <body style="margin:0;padding:0;background:#f0f0f0;font-family:Arial,'Helvetica Neue',sans-serif;">
-<div style="max-width:780px;margin:24px auto;background:#fff;border-radius:8px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,0.1);">
-
+<div style="max-width:780px;margin:24px auto;background:#fff;border-radius:8px;box-shadow:0 4px 24px rgba(0,0,0,0.1);">
   <!-- ── HEADER (synced with preview header div) ── -->
   <table width="100%" cellpadding="0" cellspacing="0" style="border-bottom:3px solid ${green};">
     <tr><td style="padding:20px 24px 16px;">
       <table cellpadding="0" cellspacing="0" width="100%"><tr>
 
         <!-- LEFT: Logo + Company Info -->
-        <td valign="top" style="width:55%;">
+        <td valign="top" style="width:52%;">
           <table cellpadding="0" cellspacing="0"><tr>
             <td valign="top" style="padding-right:12px;">
               <img src="https://pxzaexutvuatdexgkavk.supabase.co/storage/v1/object/public/assets/fortiserv_logo.png"
@@ -227,42 +228,25 @@ function buildSOAEmailHTML({
               <div style="color:#666;font-style:italic;font-size:8.5px;margin-bottom:8px;">"LET'S MAKE THINGS WORK BETTER..."</div>
               <div style="border-top:1px solid ${green};padding-top:6px;">
                 <!-- 2-col grid synced with preview -->
-                <table cellpadding="0" cellspacing="2" style="font-size:8.5px;color:#444;border-collapse:collapse;">
-                  <tr>
-                    <td style="padding-right:16px;"><span style="color:${green};margin-right:4px;">●</span> Unit 32-A 3rd Floor M. Arce St. Heroes Del 96 Barangay 74</td>
-                    <td><span style="color:${green};margin-right:4px;">✆</span> (02) 8995-0486</td>
-                  </tr>
-                  <tr>
-                    <td style="padding-right:16px;color:#888;padding-left:12px;">1400 City of Caloocan NCR Third District Philippines</td>
-                    <td><span style="color:${green};margin-right:4px;">✆</span> 0917-315-9779</td>
-                  </tr>
-                  <tr>
-                    <td style="padding-right:16px;"><span style="color:${green};margin-right:4px;">✉</span> collectionfbmec@gmail.com</td>
-                    <td><span style="color:${green};margin-right:4px;">⊕</span> fortiservbmec@gmail.com</td>
-                  </tr>
-                  <tr>
-                    <td style="padding-right:16px;"><span style="color:${green};margin-right:4px;">▣</span> <strong>Tax Registration</strong></td>
-                    <td><span style="color:${green};margin-right:4px;">◉</span> FSBMEC Finance</td>
-                  </tr>
-                  <tr>
-                    <td style="padding-left:12px;">Non-VAT Registered</td>
-                    <td></td>
-                  </tr>
-                  <tr>
-                    <td style="padding-left:12px;">TIN: 008-778-733-00000</td>
-                    <td></td>
-                  </tr>
-                </table>
+             <div style="font-size:8.5px;color:#444;line-height:1.6;">
+  <div>● Unit 32-A 3rd Floor M. Arce St. Heroes Del 96 Barangay 74, 1400 City of Caloocan NCR Third District Philippines</div>
+  <div>✆ (02) 8995-0486 / 0917-315-9779</div>
+  <div>✉ collectionfbmec@gmail.com</div>
+  <div>⊕ fortiservbmec@gmail.com</div>
+  <div>◉ FSBMEC Finance</div>
+  <div><strong>Tax Registration:</strong> Non-VAT Registered</div>
+  <div>TIN: 008-778-733-00000</div>
+</div>
               </div>
             </td>
           </tr></table>
         </td>
 
         <!-- RIGHT: SOA Info Table -->
-        <td valign="top" align="right" style="width:45%;">
-          <div style="color:${green};font-weight:900;font-size:18px;letter-spacing:2px;margin-bottom:10px;">STATEMENT OF ACCOUNT</div>
-          <table cellpadding="0" cellspacing="0"
-            style="border-collapse:collapse;border:1px solid ${green};margin-left:auto;font-size:9.5px;min-width:270px;">
+        <td valign="top" align="right" style="width:48%;">
+       <div style="color:${green};font-weight:900;font-size:15px;letter-spacing:0;margin-bottom:10px;">STATEMENT OF ACCOUNT</div>
+<table cellpadding="0" cellspacing="0" width="100%"
+  style="border-collapse:collapse;border:1px solid ${green};font-size:9.5px;">
             ${soaInfoRows}
           </table>
         </td>
@@ -371,7 +355,7 @@ function buildSOAEmailHTML({
             <td style="padding:6px 0;text-align:right;font-family:monospace;">₱${fmtN(downPayment)}</td>
           </tr>
           <tr style="border-bottom:2px solid ${green};">
-            <td style="padding:6px 0;color:#444;">Less: 10% Withholding Tax</td>
+           <td style="padding:6px 0;color:#444;">Less: Withholding Tax</td>
             <td style="padding:6px 0;text-align:right;font-family:monospace;">₱${fmtN(withholdingTax)}</td>
           </tr>
           <tr style="background:${green};">
@@ -422,6 +406,22 @@ const inputCls =
   "w-full px-3 py-2 text-sm border border-gray-200 rounded-md focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-100 bg-white transition";
 const labelCls = "block text-xs font-medium text-gray-500 mb-1";
 
+const Sk = ({ className = "", style }) => (
+  <div className={`dash-shimmer rounded ${className}`} style={style} />
+);
+
+const ShimmerStyle = () => (
+  <style>{`
+    @keyframes dashShimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+    .dash-shimmer {
+      background: #e9edf1;
+      background-image: linear-gradient(90deg, #e9edf1 0px, #f6f8fa 80px, #e9edf1 160px);
+      background-size: 800px 100%;
+      background-repeat: no-repeat;
+      animation: dashShimmer 1.4s linear infinite;
+    }
+  `}</style>
+);
 // ── Status badge ──
 const StatusBadge = ({ status }) => {
   const map = {
@@ -504,6 +504,7 @@ export default function CreateBilling({ currentUser }) {
   const [soaStatus, setSoaStatus] = useState("draft");
   const [savedBillingId, setSavedBillingId] = useState(null);
   const [scheduleAccounts, setScheduleAccounts] = useState([]);
+  const [clientLoading, setClientLoading] = useState(false);
   // ── UI ──
   const [saving, setSaving] = useState(false);
   const [approving, setApproving] = useState(false);
@@ -631,7 +632,9 @@ export default function CreateBilling({ currentUser }) {
           description: coa?.account_name || t.tax_type,
           period_covered: "",
           amount,
-          item_type: classifyCategory(coa?.government_agencies?.fee_groups?.category),
+          item_type: classifyCategory(
+            coa?.government_agencies?.fee_groups?.category,
+          ),
         };
       })
       .filter((r) => r.amount !== 0);
@@ -643,9 +646,11 @@ export default function CreateBilling({ currentUser }) {
     setAddress(c.registered_business_address || "");
     setClientSearch(getClientPrimaryName(c));
     setShowClientDrop(false);
-    setClientResults([]);
-  
-  // eslint-disable-line react-hooks/exhaustive-deps
+      setClientResults([]);
+      setClientLoading(true);
+    const startedAt = Date.now();
+    try {
+    // eslint-disable-line react-hooks/exhaustive-deps
     // NOTE: classification is pulled straight from this query's own nested
     // government_agencies → fee_groups.category — NOT from a separately
     // fetched lookup table. That's what makes it automatic and reliable
@@ -661,9 +666,10 @@ export default function CreateBilling({ currentUser }) {
 
     const taxRows = await fetchTaxRows(c.id);
 
-    if (!error && feeItems && feeItems.length > 0) {      const flatRows = [];
+    if (!error && feeItems && feeItems.length > 0) {
+      const flatRows = [];
       const scheduleRows = [];
-          feeItems.forEach((fi) => {
+      feeItems.forEach((fi) => {
         const code = fi.chart_of_accounts?.code || "";
         const agencyName = fi.government_agencies?.name || "";
         const accountName =
@@ -694,6 +700,8 @@ export default function CreateBilling({ currentUser }) {
             details,
             item_type: itemType,
           });
+
+          // WTAX na ire-remit ng Fortiserv para sa client
         } else {
           flatRows.push({
             id: Date.now() + Math.random(),
@@ -707,28 +715,32 @@ export default function CreateBilling({ currentUser }) {
         }
       });
 
-         const allRows = [...flatRows, ...taxRows];
+      const allRows = [...flatRows, ...taxRows];
       setItems(allRows.length ? allRows : [newRow()]);
       setScheduleAccounts(scheduleRows);
     } else {
       setItems(taxRows.length ? taxRows : [newRow()]);
       setScheduleAccounts([]);
     }
+      } finally {
+      const wait = Math.max(0, 400 - (Date.now() - startedAt));
+      setTimeout(() => setClientLoading(false), wait);
+    }
   };
 
-  
   const clearClient = () => {
     setSelectedClient(null);
     setBillTo("");
     setAddress("");
     setClientSearch("");
   };
-useEffect(() => {
-  const t = getActiveTask();
-  if (t?.task_type === "create_billing" && t.target_client) selectClient(t.target_client);
-}, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const t = getActiveTask();
+    if (t?.task_type === "create_billing" && t.target_client)
+      selectClient(t.target_client);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-const [agencies, setAgencies] = useState([]);
+  const [agencies, setAgencies] = useState([]);
   const [periods, setPeriods] = useState([]);
 
   const fetchPeriods = useCallback(async () => {
@@ -844,13 +856,12 @@ const [agencies, setAgencies] = useState([]);
     });
 
   // ── Totals ──
-  // ── Totals ──
   const scheduleTotal = scheduleAccounts.reduce((sum, acc) => {
     const accTotal = acc.details.reduce(
       (s, d) =>
         s +
         (parseFloat(d.net_of_vat) || 0) +
-        (parseFloat(d.vat) || 0) -
+        (parseFloat(d.vat) || 0) +
         (parseFloat(d.wtax) || 0),
       0,
     );
@@ -908,17 +919,28 @@ const [agencies, setAgencies] = useState([]);
   // ── Flatten schedule (retainer fee) rows into billing_items shape ──
   const buildScheduleItemRows = (scheduleAccounts) =>
     (scheduleAccounts || []).flatMap((acc) =>
-      (acc.details || []).map((d) => ({
-        account_code: acc.account_code || "",
-        agency: acc.agency || "",
-        description: `${acc.description}${acc.rf_code ? ` (${acc.rf_code})` : ""} - Yr ${d.year}`,
-        period_covered: `${fmtFullDate(d.period_start)} – ${fmtFullDate(d.period_end)}`,
-        amount:
-          (parseFloat(d.net_of_vat) || 0) +
-          (parseFloat(d.vat) || 0) -
-          (parseFloat(d.wtax) || 0),
-        item_type: acc.item_type || "income",
-      })),
+      (acc.details || []).flatMap((d) => {
+        const row = {
+          account_code: acc.account_code || "",
+          agency: acc.agency || "",
+          description: `${acc.description}${acc.rf_code ? ` (${acc.rf_code})` : ""} - Yr ${d.year}`,
+          period_covered: `${fmtFullDate(d.period_start)} – ${fmtFullDate(d.period_end)}`,
+          amount: (parseFloat(d.net_of_vat) || 0) + (parseFloat(d.vat) || 0),
+          item_type: acc.item_type || "income",
+        };
+        const wtax = parseFloat(d.wtax) || 0;
+        return wtax
+          ? [
+              row,
+              {
+                ...row,
+                description: `${row.description} - WTAX`,
+                amount: wtax,
+                item_type: "remittance",
+              },
+            ]
+          : [row];
+      }),
     );
   // ── Core DB upsert ──
   const upsertBilling = async (status, filledItems) => {
@@ -1037,7 +1059,6 @@ const [agencies, setAgencies] = useState([]);
     setTimeout(() => setMessage(""), 4000);
   };
 
-
   // ── Submit for Approval ──
   const handleSubmitForApproval = async () => {
     const filledItems = validate();
@@ -1047,13 +1068,13 @@ const [agencies, setAgencies] = useState([]);
     try {
       const bill = await upsertBilling("pending_approval", filledItems);
       setSoaStatus("pending_approval");
-        setMessage("SOA submitted for approval.");
+      setMessage("SOA submitted for approval.");
       setMessageType("success");
       setSavedBilling(buildSnapshot(filledItems));
       await completeActiveTask("create_billing", bill.soa_number);
 
       // Notify approvers (hindi dapat mag-fail ang submit kahit pumalpak ito)
-         try {
+      try {
         // Sa mga approver
         await notificationAPI.notifyByPermission(
           "SOAApproval",
@@ -1147,7 +1168,7 @@ const [agencies, setAgencies] = useState([]);
 
     setApproving(true);
     try {
-        const bill = await upsertBilling("approved", filledItems);
+      const bill = await upsertBilling("approved", filledItems);
       setSoaStatus("approved");
       await notifyCreatorApproved(bill);
       await completeActiveTask("create_billing", bill.soa_number);
@@ -1172,7 +1193,6 @@ const [agencies, setAgencies] = useState([]);
         preparedBy: bill.created_by_name || userFullName,
         logoBase64,
       });
-    
 
       const res = await fetch(
         `${process.env.REACT_APP_SUPABASE_URL}/functions/v1/send-soa-email`,
@@ -1204,6 +1224,10 @@ const [agencies, setAgencies] = useState([]);
 
       const result = await res.json();
       if (!res.ok) throw new Error(result.error || "Failed to send email");
+      await supabase
+  .from("billing_statements")
+  .update({ emailed_at: new Date().toISOString() })
+  .eq("id", bill.id);
 
       setMessage(`✅ SOA approved and email sent to ${clientEmail}!`);
       setMessageType("success");
@@ -1237,7 +1261,7 @@ const [agencies, setAgencies] = useState([]);
     setShowApproveDrop(false);
     try {
       const bill = await upsertBilling("approved", filledItems);
-       await notifyCreatorApproved(bill);
+      await notifyCreatorApproved(bill);
       await completeActiveTask("create_billing", bill.soa_number);
       setMessage("SOA approved successfully.");
       setMessageType("success");
@@ -1271,122 +1295,146 @@ const [agencies, setAgencies] = useState([]);
   };
   // ─────────────────────────────────────────────────────────────
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* TOP BAR */}
-      <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-3.5 bg-white border-b border-gray-200">
-        <div className="flex items-center gap-3">
-          <div>
-            <h1 className="text-base font-semibold text-gray-800">
-              Statement of Account
-            </h1>
-            <p className="text-xs text-gray-400 mt-0.5 font-mono">
-              {soaNumber}
-            </p>
+       <div className="min-h-screen bg-gray-50">
+      <ShimmerStyle />
+
+      {/* HEADER */}
+
+      <div className="px-6 pt-6">
+        <div
+          className="relative rounded-2xl"
+          style={{
+            background:
+              "linear-gradient(120deg, #14240a 0%, #2a4a0c 55%, #4d7c0f 130%)",
+          }}
+        >
+          {/* decorative circles (hiwalay na wrapper para hindi maputol ang dropdowns) */}
+          <div className="absolute inset-0 overflow-hidden pointer-events-none rounded-2xl">
+            <div className="absolute rounded-full -right-10 -top-16 w-64 h-64 opacity-[0.07] bg-white" />
+            <div className="absolute rounded-full right-40 -bottom-24 w-56 h-56 opacity-[0.05] bg-white" />
           </div>
-          <StatusBadge status={soaStatus} />
-        </div>
 
-        <div className="flex gap-2">
-          {/* Preview — FIX: passes current items even before saving */}
-          <button
-            onClick={() => {
-              setSavedBilling(buildSnapshot());
-              setShowPrint(true);
-            }}
-            className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-gray-600 transition border border-gray-200 rounded-md hover:bg-gray-50"
-          >
-            <FaPrint size={11} /> Preview
-          </button>
-
-          {/* Save split button */}
-          <div className="flex" ref={saveDropRef}>
-            <button
-              onClick={handleSaveDraft}
-              disabled={saving}
-              className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-700 transition bg-white border border-gray-300 rounded-l-md hover:bg-gray-50 disabled:opacity-50"
-            >
-              <FaSave size={11} /> {saving ? "Saving..." : "Save draft"}
-            </button>
-            <button
-              onClick={() => setShowSaveDrop((v) => !v)}
-              className="flex items-center px-2 py-2 text-sm text-gray-600 bg-white border border-l-0 border-gray-300 rounded-r-md hover:bg-gray-50"
-            >
-              <FaChevronDown size={10} />
-            </button>
-            {showSaveDrop && (
-              <div
-                className="absolute right-0 z-30 mt-10 overflow-hidden bg-white border border-gray-200 rounded-lg shadow-xl w-52"
-                style={{ top: "3.5rem", right: isApprover ? "10rem" : "0" }}
-              >
-                <button
-                  onClick={handleSaveAndAddAnother}
-                  className="flex items-center w-full gap-3 px-4 py-3 text-sm text-left text-gray-700 transition border-b hover:bg-gray-50 border-gray-50"
-                >
-                  <FaPlus size={11} className="text-gray-400" />
-                  <div>
-                    <p className="font-medium">Save &amp; add another</p>
-                    <p className="text-xs text-gray-400">
-                      Save as draft, reset form
-                    </p>
-                  </div>
-                </button>
-                <button
-                  onClick={handleSubmitForApproval}
-                  className="flex items-center w-full gap-3 px-4 py-3 text-sm text-left text-gray-700 transition hover:bg-amber-50"
-                >
-                  <FaExclamationTriangle size={11} className="text-amber-500" />
-                  <div>
-                    <p className="font-medium">Submit for approval</p>
-                    <p className="text-xs text-gray-400">Send to approver</p>
-                  </div>
-                </button>
+          <div className="relative flex flex-wrap items-center justify-between gap-4 px-6 py-5">
+            <div>
+              <p className="text-[11px] font-semibold tracking-widest uppercase text-white/50">
+                Billing
+              </p>
+              <div className="flex flex-wrap items-center gap-3 mt-1">
+                <h1 className="text-2xl font-semibold leading-tight text-white">
+                  Statement of Account
+                </h1>
+                <StatusBadge status={soaStatus} />
               </div>
-            )}
-          </div>
+                        {soaNumber === "Generating..." ? (
+                <Sk className="w-32 h-4 mt-2 !bg-white/20 !bg-none" />
+              ) : (
+                <p className="mt-1 font-mono text-sm text-white/60">
+                  {soaNumber}
+                </p>
+              )}
+            </div>
 
-          {/* Approve & email — APPROVER ONLY */}
-          {isApprover && (
-            <div className="flex" ref={approveDropRef}>
+            <div className="flex flex-wrap gap-2">
+              {/* Preview */}
               <button
-                onClick={handleApproveAndEmail}
-                disabled={approving}
-                className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white transition rounded-l-md disabled:opacity-50"
-                style={{ background: "#1a5c2e" }}
-              >
-                <FaEnvelope size={11} />
-                {approving ? "Sending..." : "Approve & email"}
-              </button>
-              <button
-                onClick={() => setShowApproveDrop((v) => !v)}
-                className="flex items-center px-2 py-2 text-sm text-white rounded-r-md"
-                style={{
-                  background: "#1a5c2e",
-                  borderLeft: "1px solid #145224",
+                onClick={() => {
+                  setSavedBilling(buildSnapshot());
+                  setShowPrint(true);
                 }}
+                className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-white transition border rounded-md bg-white/10 border-white/20 hover:bg-white/20"
               >
-                <FaChevronDown size={10} />
+                <FaPrint size={11} /> Preview
               </button>
-              {showApproveDrop && (
-                <div
-                  className="absolute z-30 mt-10 overflow-hidden bg-white border border-gray-200 rounded-lg shadow-xl w-44"
-                  style={{ top: "3.5rem", right: 0 }}
+
+              {/* Save split button */}
+              <div className="relative flex" ref={saveDropRef}>
+                <button
+                  onClick={handleSaveDraft}
+                  disabled={saving}
+                  className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white transition border rounded-l-md bg-white/10 border-white/20 hover:bg-white/20 disabled:opacity-50"
                 >
+                  <FaSave size={11} /> {saving ? "Saving..." : "Save draft"}
+                </button>
+                <button
+                  onClick={() => setShowSaveDrop((v) => !v)}
+                  className="flex items-center px-2 py-2 text-sm text-white transition border border-l-0 rounded-r-md bg-white/10 border-white/20 hover:bg-white/20"
+                >
+                  <FaChevronDown size={10} />
+                </button>
+                {showSaveDrop && (
+                  <div className="absolute right-0 z-30 mt-1.5 overflow-hidden bg-white border border-gray-200 rounded-lg shadow-xl top-full w-52">
+                    <button
+                      onClick={handleSaveAndAddAnother}
+                      className="flex items-center w-full gap-3 px-4 py-3 text-sm text-left text-gray-700 transition border-b hover:bg-gray-50 border-gray-50"
+                    >
+                      <FaPlus size={11} className="text-gray-400" />
+                      <div>
+                        <p className="font-medium">Save &amp; add another</p>
+                        <p className="text-xs text-gray-400">
+                          Save as draft, reset form
+                        </p>
+                      </div>
+                    </button>
+                    <button
+                      onClick={handleSubmitForApproval}
+                      className="flex items-center w-full gap-3 px-4 py-3 text-sm text-left text-gray-700 transition hover:bg-amber-50"
+                    >
+                      <FaExclamationTriangle
+                        size={11}
+                        className="text-amber-500"
+                      />
+                      <div>
+                        <p className="font-medium">Submit for approval</p>
+                        <p className="text-xs text-gray-400">
+                          Send to approver
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Approve & email — APPROVER ONLY */}
+              {isApprover && (
+                <div className="relative flex" ref={approveDropRef}>
                   <button
-                    onClick={handleApproveOnly}
-                    className="flex items-center w-full gap-3 px-4 py-3 text-sm text-left text-gray-700 transition hover:bg-green-50"
+                    onClick={handleApproveAndEmail}
+                    disabled={approving}
+                    className="flex items-center gap-2 px-4 py-2 text-sm font-semibold transition bg-white rounded-l-md hover:bg-gray-100 disabled:opacity-50"
+                    style={{ color: "#14240a" }}
                   >
-                    <FaCheckCircle size={11} className="text-green-500" />
-                    <div>
-                      <p className="font-medium">Approve only</p>
-                      <p className="text-xs text-gray-400">No email sent</p>
-                    </div>
+                    <FaEnvelope size={11} />
+                    {approving ? "Sending..." : "Approve & email"}
                   </button>
+                  <button
+                    onClick={() => setShowApproveDrop((v) => !v)}
+                    className="flex items-center px-2 py-2 text-sm transition bg-white border-l border-gray-200 rounded-r-md hover:bg-gray-100"
+                    style={{ color: "#14240a" }}
+                  >
+                    <FaChevronDown size={10} />
+                  </button>
+                  {showApproveDrop && (
+                    <div className="absolute right-0 z-30 mt-1.5 overflow-hidden bg-white border border-gray-200 rounded-lg shadow-xl top-full w-44">
+                      <button
+                        onClick={handleApproveOnly}
+                        className="flex items-center w-full gap-3 px-4 py-3 text-sm text-left text-gray-700 transition hover:bg-green-50"
+                      >
+                        <FaCheckCircle size={11} className="text-green-500" />
+                        <div>
+                          <p className="font-medium">Approve only</p>
+                          <p className="text-xs text-gray-400">No email sent</p>
+                        </div>
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
-          )}
+          </div>
         </div>
       </div>
+
+      {/* MESSAGE */}
 
       {/* MESSAGE */}
       {message && (
@@ -1617,8 +1665,19 @@ const [agencies, setAgencies] = useState([]);
                   <th className="w-10" />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-50">
-                {items.map((item) => (
+                           <tbody className="divide-y divide-gray-50">
+                {clientLoading ? (
+                  Array.from({ length: 5 }, (_, i) => (
+                    <tr key={i}>
+                      <td className="px-3 py-3"><Sk className="w-16 h-5" /></td>
+                      <td className="px-3 py-3"><Sk className="w-full h-5" /></td>
+                      <td className="px-3 py-3"><Sk className="w-full h-5" /></td>
+                      <td className="px-3 py-3"><Sk className="w-full h-5" /></td>
+                      <td className="px-3 py-3"><Sk className="w-20 h-5 ml-auto" /></td>
+                      <td />
+                    </tr>
+                  ))
+                ) : items.map((item) => (
                   <tr
                     key={item.id}
                     className="relative transition group hover:bg-gray-50/50"
@@ -1673,8 +1732,8 @@ const [agencies, setAgencies] = useState([]);
                     {/* AMOUNT — disabled */}
                     <td className="px-3 py-2">
                       <input
-                        type="number"
-                        value={item.amount}
+                        type="text"
+value={item.amount === "" ? "" : fmt(item.amount)}
                         readOnly
                         disabled
                         placeholder="0.00"
@@ -1768,6 +1827,13 @@ const [agencies, setAgencies] = useState([]);
               document.body,
             )}
 
+                    {clientLoading && (
+            <div className="px-5 py-4 space-y-2 border-t border-gray-100">
+              <Sk className="w-56 h-4" />
+              <Sk className="w-full h-16 !rounded-lg" />
+            </div>
+          )}
+
           {scheduleAccounts.length > 0 && (
             <div className="border-t border-gray-100">
               {scheduleAccounts.map((acc, idx) => (
@@ -1797,8 +1863,11 @@ const [agencies, setAgencies] = useState([]);
                           <th className="px-3 py-1.5 text-right font-semibold">
                             VAT
                           </th>
-                          <th className="px-3 py-1.5 text-right font-semibold">
+                                                 <th className="px-3 py-1.5 text-right font-semibold">
                             WTAX
+                          </th>
+                          <th className="px-3 py-1.5 text-right font-semibold">
+                            Amount
                           </th>
                         </tr>
                       </thead>
@@ -1818,8 +1887,15 @@ const [agencies, setAgencies] = useState([]);
                             <td className="px-3 py-1.5 font-mono text-right">
                               {fmt(d.vat)}
                             </td>
-                            <td className="px-3 py-1.5 font-mono text-right">
+                                                      <td className="px-3 py-1.5 font-mono text-right">
                               {fmt(d.wtax)}
+                            </td>
+                            <td className="px-3 py-1.5 font-mono font-bold text-right">
+                              ₱{fmt(
+                                (Number(d.net_of_vat) || 0) +
+                                  (Number(d.vat) || 0) +
+                                  (Number(d.wtax) || 0),
+                              )}
                             </td>
                           </tr>
                         ))}
@@ -1836,9 +1912,13 @@ const [agencies, setAgencies] = useState([]);
               <div className="space-y-2 w-72">
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-gray-500">Subtotal</span>
-                  <span className="font-mono font-medium text-gray-800">
-                    ₱{fmt(subtotal)}
-                  </span>
+                                    {clientLoading ? (
+                    <Sk className="w-24 h-4" />
+                  ) : (
+                    <span className="font-mono font-medium text-gray-800">
+                      ₱{fmt(subtotal)}
+                    </span>
+                  )}
                 </div>
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-gray-500">Less: Down Payment</span>
@@ -1883,12 +1963,16 @@ const [agencies, setAgencies] = useState([]);
                   <span className="font-semibold text-gray-800">
                     Total Amount Due
                   </span>
-                  <span
-                    className="font-mono text-lg font-bold"
-                    style={{ color: "#1a5c2e" }}
-                  >
-                    ₱{fmt(totalDue)}
-                  </span>
+                                  {clientLoading ? (
+                    <Sk className="h-6 w-28" />
+                  ) : (
+                    <span
+                      className="font-mono text-lg font-bold"
+                      style={{ color: "#1a5c2e" }}
+                    >
+                      ₱{fmt(totalDue)}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -2398,6 +2482,15 @@ const [agencies, setAgencies] = useState([]);
                                 >
                                   WTAX
                                 </th>
+                                <th
+                                  style={{
+                                    padding: "4px 8px",
+                                    textAlign: "right",
+                                    color: "#1a5c2e",
+                                  }}
+                                >
+                                  Amount
+                                </th>
                               </tr>
                             </thead>
                             <tbody>
@@ -2449,6 +2542,21 @@ const [agencies, setAgencies] = useState([]);
                                     }}
                                   >
                                     {fmt(d.wtax)}
+                                  </td>
+                                  <td
+                                    style={{
+                                      padding: "4px 8px",
+                                      textAlign: "right",
+                                      fontFamily: "monospace",
+                                      fontWeight: 700,
+                                    }}
+                                  >
+                                    ₱
+                                    {fmt(
+                                      (Number(d.net_of_vat) || 0) +
+                                        (Number(d.vat) || 0) +
+                                        (Number(d.wtax) || 0),
+                                    )}
                                   </td>
                                 </tr>
                               ))}
@@ -2667,7 +2775,7 @@ const [agencies, setAgencies] = useState([]);
                         </tr>
                         <tr style={{ borderBottom: "2px solid #1a5c2e" }}>
                           <td style={{ padding: "6px 0", color: "#444" }}>
-                            Less: 10% Withholding Tax
+                            Less: Withholding Tax
                           </td>
                           <td
                             style={{

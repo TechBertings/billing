@@ -11,6 +11,8 @@ import {
   FaFilePdf,
 } from "react-icons/fa";
 import { exportTablePDF } from "../../utils/report_pdf";
+import PageHeader, { HeaderButton } from "../../components/page_header";
+import { Sk, SkeletonRows } from "../../components/skeleton";
 
 const GREEN = "#1a5c2e";
 const OTHER = "__other__"; // income not tied to a specific account column
@@ -647,14 +649,47 @@ export default function IncomeReportDeposited() {
     </tr>
   );
 
-  return (
+    return (
     <div className="min-h-screen bg-gray-50 print:bg-white print:min-h-0">
-      {/* TOP BAR */}
-      <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-3.5 bg-white border-b border-gray-200 print:hidden">
-        <div>
-          <h1 className="text-base font-semibold text-gray-800">Income Report — Deposited</h1>
-        </div>
-        <div className="flex items-center gap-2">
+      <PageHeader
+        eyebrow="Reports"
+        title="Income Report — Deposited"
+        subtitle="Income collected from receipts that are already deposited, per client and account."
+        loading={loading}
+        stats={[
+          { label: `${periodLabel} income deposited`, value: `₱${fmt(summary.income)}` },
+          { label: "Receipts", value: summary.count },
+        ]}
+      >
+        <HeaderButton
+          icon={<FaSync size={12} className={loading ? "animate-spin" : ""} />}
+          onClick={load}
+          disabled={loading}
+        >
+          Refresh
+        </HeaderButton>
+        <HeaderButton icon={<FaFileExcel size={12} />} onClick={exportExcel} disabled={exportDisabled}>
+          Excel
+        </HeaderButton>
+        <HeaderButton icon={<FaFilePdf size={12} />} onClick={exportPDF} disabled={exportDisabled || pdfBusy}>
+          {pdfBusy ? "Generating..." : "PDF"}
+        </HeaderButton>
+        <HeaderButton variant="solid" icon={<FaPrint size={12} />} onClick={() => window.print()} disabled={exportDisabled}>
+          Print
+        </HeaderButton>
+      </PageHeader>
+
+
+      {/* SCREEN CONTENT */}
+      <div className="px-6 py-6 space-y-5 print:hidden">
+        {error && (
+          <div className="px-4 py-3 text-sm text-red-700 border-l-4 border-red-500 rounded-md bg-red-50">
+            {error}
+          </div>
+        )}
+
+            {/* CLIENT FILTERS */}
+        <div className="flex flex-wrap items-center gap-3 p-4 bg-white border border-gray-200 rounded-lg">
           <div className="flex overflow-hidden border border-gray-200 rounded-md">
             {["month", "year", "all"].map((v) => (
               <button
@@ -669,6 +704,7 @@ export default function IncomeReportDeposited() {
               </button>
             ))}
           </div>
+
           {view === "all" ? null : view === "month" ? (
             <input
               type="month"
@@ -686,49 +722,6 @@ export default function IncomeReportDeposited() {
             </select>
           )}
 
-          <button
-            onClick={load}
-            disabled={loading}
-            className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-gray-600 border border-gray-200 rounded-md hover:bg-gray-50 disabled:opacity-50"
-          >
-            <FaSync size={11} className={loading ? "animate-spin" : ""} />
-            Refresh
-          </button>
-          <button
-            onClick={exportExcel}
-            disabled={exportDisabled}
-            className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-white transition rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40"
-          >
-            <FaFileExcel size={11} /> Excel
-          </button>
-          <button
-            onClick={exportPDF}
-            disabled={exportDisabled || pdfBusy}
-            className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-white transition bg-red-600 rounded-md hover:bg-red-700 disabled:opacity-40"
-          >
-            <FaFilePdf size={11} /> {pdfBusy ? "Generating..." : "PDF"}
-          </button>
-          <button
-            onClick={() => window.print()}
-            disabled={exportDisabled}
-            className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-white transition rounded-md disabled:opacity-40"
-            style={{ background: GREEN }}
-          >
-            <FaPrint size={11} /> Print
-          </button>
-        </div>
-      </div>
-
-      {/* SCREEN CONTENT */}
-      <div className="px-6 py-6 space-y-5 print:hidden">
-        {error && (
-          <div className="px-4 py-3 text-sm text-red-700 border-l-4 border-red-500 rounded-md bg-red-50">
-            {error}
-          </div>
-        )}
-
-        {/* CLIENT FILTERS */}
-        <div className="flex flex-wrap items-center gap-3 p-4 bg-white border border-gray-200 rounded-lg">
           <div className="relative w-72">
             <FaSearch
               className="absolute text-gray-300 -translate-y-1/2 left-3 top-1/2"
@@ -963,13 +956,15 @@ export default function IncomeReportDeposited() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
-                {loading && (
-                  <tr>
-                    <td colSpan={totalCols} className="py-10 text-center text-gray-400">
-                      Loading...
-                    </td>
-                  </tr>
-                )}
+                             {loading &&
+                  Array.from({ length: 6 }, (_, i) => (
+                    <tr key={i}>
+                      <td className="sticky left-0 px-4 py-3 bg-white"><Sk className="h-3 w-44" /></td>
+                      {Array.from({ length: totalCols - 1 }, (_, j) => (
+                        <td key={j} className="px-3 py-3"><Sk className="w-16 h-3 ml-auto" /></td>
+                      ))}
+                    </tr>
+                  ))}
                 {!loading && rows.length === 0 && (
                   <tr>
                     <td colSpan={totalCols} className="py-10 text-center text-gray-400">

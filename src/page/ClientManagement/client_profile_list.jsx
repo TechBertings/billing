@@ -3,7 +3,7 @@ import {
   Search, Eye, Trash2, FileText, FileSpreadsheet, Filter, X,
   ChevronLeft, ChevronRight,
   ChevronsLeft, ChevronsRight, RefreshCw, Download, Check, AlertTriangle,
-  ArrowDownUp,
+  ArrowDownUp, RotateCcw,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 
@@ -12,7 +12,7 @@ const inputCls   = "w-full px-3 py-2 text-sm bg-white border border-gray-200 rou
 const labelCls   = "block mb-1 text-xs font-medium text-gray-500";
 const btnPrimary = "flex items-center justify-center gap-2 px-3.5 py-2 text-sm font-medium text-white transition bg-gray-900 rounded-md hover:bg-black disabled:opacity-50";
 const btnGhost   = "flex items-center justify-center gap-2 px-3.5 py-2 text-sm font-medium text-gray-600 transition bg-white border border-gray-200 rounded-md hover:bg-gray-50 disabled:opacity-50";
-const iconBtn    = "p-1.5 text-gray-400 transition rounded-md hover:bg-gray-100 hover:text-black disabled:opacity-30 disabled:cursor-not-allowed";
+const iconBtn    = "p-1.5 text-gray-500 transition rounded-md hover:bg-gray-100 hover:text-black disabled:opacity-30 disabled:cursor-not-allowed";
 const thCls      = "px-5 py-3 text-xs font-medium text-left text-gray-500 whitespace-nowrap";
 
 // ─── CONSTANTS ────────────────────────────────────────────────────────────────
@@ -35,24 +35,26 @@ const ACCOUNT_TABS = ['All', 'Summit', 'Horizon'];
 const NEW_DAYS = 30;
 
 const AGE_TABS = [
-  { value: 'all',      label: 'All Clients' },
+  { value: 'all',      label: 'All' },
   { value: 'new',      label: 'New' },
-  { value: 'existing', label: 'Existing' },
+  { value: 'pending',  label: 'Pending' },
+  { value: 'active',   label: 'Active' },
+  { value: 'inactive', label: 'Deactivated' },
 ];
+
+const isInactive = (c) => c.approval_status === 'inactive';
 
 // Table headers — `key` makes the column sortable (click to toggle asc/desc)
 const TABLE_COLS = [
-  { key: null,                       label: '#' },
-  { key: 'client_id',                label: 'Client ID' },
-  { key: 'business_name',            label: 'Business Name' },
-  { key: 'account',                  label: 'Account' },
-  { key: 'tax_type',                 label: 'Tax Type' },
-  { key: 'tax_payer_classification', label: 'Classification' },
-  { key: 'tin',                      label: 'TIN' },
-  { key: 'contact_person',           label: 'Contact' },
-  { key: 'date_of_coverage',         label: 'Coverage' },
-  { key: 'approval_status',          label: 'Status' },
-  { key: null,                       label: '' },
+  { key: null,                          label: '#' },
+  { key: 'client_id',                   label: 'Client ID' },
+  { key: 'account',                     label: 'Account' },
+  { key: 'business_name',               label: 'Business Name' },
+  { key: 'trade_name',                  label: 'Trade Name' },
+  { key: 'registered_business_address', label: 'Registered Business Address' },
+  { key: 'email_address',               label: 'Email' },
+  { key: 'contact_number',              label: 'Contact No.' },
+  { key: null,                          label: 'Actions' },
 ];
 
 const isNewClient = (c) =>
@@ -109,7 +111,9 @@ const statusColor = s => ({
   pending:  'bg-gray-100 text-gray-600',
   inactive: 'bg-red-50 text-red-600',
 }[s] || 'bg-gray-100 text-gray-500');
-
+const statusLabel = (s) => ({
+  inactive: 'Deactivated',
+}[s] || s || 'N/A');
 // ─── FETCH ALL (bypass Supabase 1000-row limit) ───────────────────────────────
 async function fetchAllClients() {
   const BATCH = 1000;
@@ -165,7 +169,11 @@ function exportExcel(groups, cols, filterDesc) {
     const colHeaders = ['#', ...cols.map(c => c.label)];
     const dataRows = rows.map((r, i) => [
       i + 1,
-      ...cols.map(c => c.key === 'date_of_coverage' ? fmtDate(r[c.key]) : (r[c.key] || '')),
+    ...cols.map(c =>
+  c.key === 'date_of_coverage' ? fmtDate(r[c.key])
+  : c.key === 'approval_status' ? statusLabel(r[c.key])
+  : (r[c.key] || '')
+),
     ]);
     const wsAoa = [
       ['FORTISERV', 'CLIENT MASTERLIST', '', '', '', ''],
@@ -348,7 +356,10 @@ function exportPDF(groups, cols, filterDesc) {
       cx += numColW;
 
       cols.forEach((c, i) => {
-        let val = c.key === 'date_of_coverage' ? fmtDate(row[c.key]) : (row[c.key] || '');
+        let val =
+        c.key === 'date_of_coverage' ? fmtDate(row[c.key])
+        : c.key === 'approval_status' ? (row[c.key] ? statusLabel(row[c.key]) : '')
+        : (row[c.key] || '');
         const isEmpty = !val;
         doc.setTextColor(isEmpty ? 200 : 30, isEmpty ? 200 : 41, isEmpty ? 200 : 59);
         if (isEmpty) val = '-';
@@ -743,29 +754,40 @@ export default function ClientProfileList() {
   // Reset to page 1 when filters/sort change
   useEffect(() => { setCurrentPage(1); }, [searchTerm, filterAccount, filterTaxType, filterTaxClass, filterLOB, filterStatus, ageTab, sortVal]);
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Deactivate this client?')) return;
-    try {
-      const { error } = await supabase.from('client_profile').update({ approval_status: 'inactive' }).eq('id', id);
-      if (error) throw error;
-      setMessage('Client deactivated.'); setMessageType('success');
-      fetchClients(); setSelectedClient(null);
-    } catch (err) { setMessage(err.message); setMessageType('error'); }
-  };
-
+const setClientActive = async (c, makeActive) => {
+  const name = c.business_name || 'this client';
+  if (!window.confirm(makeActive ? `Reactivate ${name}?` : `Deactivate ${name}?`)) return;
+  try {
+    const { error } = await supabase
+      .from('client_profile')
+      .update({ approval_status: makeActive ? 'approved' : 'inactive' })
+      .eq('id', c.id);
+    if (error) throw error;
+    setMessage(makeActive ? 'Client reactivated.' : 'Client deactivated.');
+    setMessageType('success');
+    fetchClients();
+    setSelectedClient(null);
+  } catch (err) { setMessage(err.message); setMessageType('error'); }
+};
   // Unique dropdown values from all loaded clients
   const uniq = field => ['all', ...new Set(clients.map(c => c[field]).filter(Boolean))];
 
-  // Tab counts follow the Account filter so they match what each tab will show
-  const baseClients = clients.filter(c => filterAccount === 'All' || c.account === filterAccount);
-  const newCount    = baseClients.filter(isNewClient).length;
-  const tabCounts   = { all: baseClients.length, new: newCount, existing: baseClients.length - newCount };
+const baseClients = clients.filter(c => filterAccount === 'All' || c.account === filterAccount);
+const tabCounts = {
+  all:      baseClients.length,
+  new:      baseClients.filter(c => isNewClient(c) && !isInactive(c)).length,
+  pending:  baseClients.filter(c => c.approval_status === 'pending').length,
+  active:   baseClients.filter(c => !isInactive(c)).length,
+  inactive: baseClients.filter(isInactive).length,
+};
 
   // Filter all clients
   const filtered = clients.filter(c => {
     if (filterAccount !== 'All' && c.account !== filterAccount) return false;
-    if (ageTab === 'new' && !isNewClient(c)) return false;
-    if (ageTab === 'existing' && isNewClient(c)) return false;
+  if (ageTab === 'new' && (!isNewClient(c) || isInactive(c))) return false;
+if (ageTab === 'pending' && c.approval_status !== 'pending') return false;
+if (ageTab === 'active' && isInactive(c)) return false;
+if (ageTab === 'inactive' && !isInactive(c)) return false;
     if (filterTaxType !== 'all' && c.tax_type !== filterTaxType) return false;
     if (filterTaxClass !== 'all' && c.tax_payer_classification !== filterTaxClass) return false;
     if (filterLOB !== 'all' && c.line_of_business !== filterLOB) return false;
@@ -790,20 +812,18 @@ export default function ClientProfileList() {
     filterTaxClass !== 'all' ? `Class: ${filterTaxClass}` : '',
     filterLOB !== 'all' ? `LOB: ${filterLOB}` : '',
     filterStatus !== 'all' ? `Status: ${filterStatus}` : '',
+      ageTab !== 'all' ? `View: ${AGE_TABS.find(t => t.value === ageTab)?.label}` : '',
     searchTerm ? `"${searchTerm}"` : '',
   ].filter(Boolean).join(' · ') || 'All Clients';
 
-  const activeFilterCount = [filterTaxType, filterTaxClass, filterLOB, filterStatus].filter(v => v !== 'all').length;
-
-  const filterDefs = [
-    { label: 'Tax Type',         val: filterTaxType,  set: setFilterTaxType,  opts: uniq('tax_type') },
-    { label: 'Classification',   val: filterTaxClass, set: setFilterTaxClass, opts: uniq('tax_payer_classification') },
-    { label: 'Line of Business', val: filterLOB,      set: setFilterLOB,      opts: uniq('line_of_business') },
-    { label: 'Status',           val: filterStatus,   set: setFilterStatus,   opts: uniq('approval_status') },
-  ];
+const activeFilterCount = [filterTaxType, filterTaxClass, filterLOB].filter(v => v !== 'all').length;
+const filterDefs = [
+  { label: 'Tax Type',         val: filterTaxType,  set: setFilterTaxType,  opts: uniq('tax_type') },
+  { label: 'Classification',   val: filterTaxClass, set: setFilterTaxClass, opts: uniq('tax_payer_classification') },
+  { label: 'Line of Business', val: filterLOB,      set: setFilterLOB,      opts: uniq('line_of_business') },
+];
   const clearFilters = () => {
-    setFilterTaxType('all'); setFilterTaxClass('all'); setFilterLOB('all'); setFilterStatus('all');
-  };
+setFilterTaxType('all'); setFilterTaxClass('all'); setFilterLOB('all');  };
 
   if (loading) return (
     <div className="flex items-center justify-center gap-2 py-24 text-sm text-gray-400">
@@ -815,52 +835,73 @@ export default function ClientProfileList() {
     <div className="px-6 py-6 mx-auto max-w-screen-2xl">
       <Toast msg={message} type={messageType} />
 
-      {/* ── HEADER ── */}
-      <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-        <div>
-          <h2 className="text-lg font-semibold text-gray-800">Client Masterlist</h2>
-          <p className="text-xs text-gray-500">
-            {filtered.length} of {clients.length} records · {filterDesc}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button onClick={fetchClients} disabled={fetching} title="Refresh" className={iconBtn}>
-            <RefreshCw size={15} className={fetching ? 'animate-spin' : ''} />
-          </button>
-          <button onClick={() => setShowExport(true)} className={btnPrimary}>
-            <Download size={14} /> Export
-          </button>
+          {/* ── HEADER ── */}
+      <div
+        className="relative mb-6 overflow-hidden rounded-2xl"
+        style={{
+          background:
+            'linear-gradient(120deg, #14240a 0%, #2a4a0c 55%, #4d7c0f 130%)',
+        }}
+      >
+        <div className="absolute rounded-full -right-10 -top-16 w-64 h-64 opacity-[0.07] bg-white" />
+        <div className="absolute rounded-full right-40 -bottom-24 w-56 h-56 opacity-[0.05] bg-white" />
+
+        <div className="relative flex flex-wrap items-center justify-between gap-4 px-6 py-5">
+          <div>
+            <p className="text-[11px] font-semibold tracking-widest uppercase text-white/50">
+              Clients
+            </p>
+            <h1 className="mt-1 text-2xl font-semibold leading-tight text-white">
+              Client Masterlist
+            </h1>
+            <p className="text-sm text-white/60 mt-0.5">
+              {filterDesc}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="px-4 py-2 border rounded-xl bg-white/10 border-white/10 backdrop-blur">
+              <p className="text-[11px] font-medium text-white/60">Total clients</p>
+              <p className="text-lg font-semibold text-white">{clients.length}</p>
+            </div>
+            <div className="px-4 py-2 border rounded-xl bg-white/10 border-white/10 backdrop-blur">
+              <p className="text-[11px] font-medium text-white/60">Showing</p>
+              <p className="text-lg font-semibold text-white">{filtered.length}</p>
+            </div>
+
+            <button
+              onClick={fetchClients}
+              disabled={fetching}
+              title="Refresh"
+              className="p-2.5 text-white transition border rounded-md bg-white/10 border-white/20 hover:bg-white/20 disabled:opacity-50"
+            >
+              <RefreshCw size={15} className={fetching ? 'animate-spin' : ''} />
+            </button>
+            <button
+              onClick={() => setShowExport(true)}
+              className="flex items-center gap-2 px-4 py-2.5 text-sm font-semibold transition bg-white rounded-md hover:bg-gray-100"
+              style={{ color: '#14240a' }}
+            >
+              <Download size={14} /> Export
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* ── CLIENT TABS: All / New / Existing ── */}
-      <div className="flex items-center gap-6 mb-5 border-b border-gray-200">
-        {AGE_TABS.map(t => (
-          <button
-            key={t.value}
-            type="button"
-            onClick={() => setAgeTab(t.value)}
-            className={`flex items-center gap-2 pb-3 -mb-px text-sm font-medium border-b-2 transition ${
-              ageTab === t.value
-                ? 'text-gray-900 border-gray-900'
-                : 'text-gray-500 border-transparent hover:text-gray-800'
-            }`}
-          >
-            {t.label}
-            <span className={`px-1.5 text-xs rounded ${
-              ageTab === t.value ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-500'
-            }`}>
-              {tabCounts[t.value]}
-            </span>
-          </button>
-        ))}
-      </div>
+
 
       {/* ── TOOLBAR: search · arrange by · filters (icons, reveal on hover) · account ── */}
-      <div className="flex flex-wrap items-center gap-3 mb-5">
+        <div className="flex flex-wrap items-center gap-3 mb-5">
         <HoverSearch value={searchTerm} onChange={setSearchTerm} />
         <HoverSort value={sortVal} onChange={setSortVal} options={SORT_OPTIONS} />
         <HoverFilter filters={filterDefs} activeCount={activeFilterCount} onClear={clearFilters} />
+        <select value={ageTab} onChange={e => setAgeTab(e.target.value)} className={`${inputCls} !w-auto`}>
+          {AGE_TABS.map(t => (
+            <option key={t.value} value={t.value}>
+              {t.value === 'all' ? 'All Clients' : t.label} ({tabCounts[t.value]})
+            </option>
+          ))}
+        </select>
         <select value={filterAccount} onChange={e => setFilterAccount(e.target.value)} className={`${inputCls} !w-auto`}>
           {ACCOUNT_TABS.map(a => <option key={a} value={a}>{a === 'All' ? 'All Accounts' : a}</option>)}
         </select>
@@ -880,66 +921,64 @@ export default function ClientProfileList() {
               <table className="w-full text-sm">
                 <thead className="border-b border-gray-100 bg-gray-50">
                   <tr>
-                    {TABLE_COLS.map((col, i) => (
-                      <th key={i} className={thCls}>{col.label}</th>
-                    ))}
+   {TABLE_COLS.map((col, i) => (
+  <th
+    key={i}
+    className={`${thCls} ${i === TABLE_COLS.length - 1 ? '!text-center' : ''}`}
+  >
+    {col.label}
+  </th>
+))}
+
                   </tr>
                 </thead>
                 <tbody>
                   {paginated.map((c, idx) => {
                     const globalIdx = (currentPage - 1) * pageSize + idx;
                     return (
-                      <tr key={c.id} className="border-t border-gray-100 group hover:bg-gray-50">
+                      <tr key={c.id} className={`border-t border-gray-100 group hover:bg-gray-50 ${isInactive(c) ? 'opacity-60' : ''}`}>
                         <td className="px-5 py-4 text-xs text-gray-300 tabular-nums">{globalIdx + 1}</td>
-                        <td className="px-5 py-4">
-                          <span className="px-2 py-0.5 font-mono text-xs text-gray-600 bg-gray-100 rounded">{c.client_id}</span>
-                        </td>
-                        <td className="px-5 py-4 min-w-[220px]">
-                          <div className="flex items-center gap-3">
-                            <div className="flex items-center justify-center text-xs font-medium text-gray-600 bg-gray-100 rounded-full w-9 h-9 shrink-0">
-                              {getInitials(c.business_name)}
-                            </div>
-                            <div className="min-w-0">
-                              <p className="flex items-center gap-2 text-gray-800">
-                                {c.business_name || '—'}
-                                {isNewClient(c) && (
-                                  <span className="px-1.5 py-0.5 text-xs font-medium text-white bg-gray-900 rounded">New</span>
-                                )}
-                              </p>
-                              {c.trade_name && <p className="mt-0.5 text-xs text-gray-400">{c.trade_name}</p>}
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-5 py-4 text-gray-600 whitespace-nowrap">{c.account || '—'}</td>
-                        <td className="px-5 py-4 text-gray-600 whitespace-nowrap">{c.tax_type || '—'}</td>
-                        <td className="px-5 py-4 text-gray-600 max-w-[150px]">
-                          <span title={c.tax_payer_classification} className="block truncate">{c.tax_payer_classification || '—'}</span>
-                        </td>
-                        <td className="px-5 py-4 font-mono text-xs text-gray-600 whitespace-nowrap">{c.tin || '—'}</td>
-                        <td className="px-5 py-4 text-gray-600 whitespace-nowrap">
-                          <p>{c.contact_person || '—'}</p>
-                          {(c.email_address || c.contact_number) && (
-                            <p className="mt-0.5 text-xs text-gray-400">
-                              {[c.email_address, c.contact_number].filter(Boolean).join(' · ')}
-                            </p>
-                          )}
-                        </td>
-                        <td className="px-5 py-4 text-gray-500 whitespace-nowrap">{fmtDate(c.date_of_coverage)}</td>
-                        <td className="px-5 py-4 whitespace-nowrap">
-                          <span className={`px-2 py-0.5 text-xs font-medium rounded capitalize ${statusColor(c.approval_status)}`}>
-                            {c.approval_status || 'N/A'}
-                          </span>
-                        </td>
-                        <td className="px-5 py-4">
-                          <div className="flex items-center justify-end gap-1 transition-opacity opacity-0 group-hover:opacity-100">
-                            <button onClick={() => setSelectedClient(c)} title="View" className={iconBtn}>
-                              <Eye size={15} />
-                            </button>
-                            <button onClick={() => handleDelete(c.id)} title="Deactivate" className={iconBtn}>
-                              <Trash2 size={15} />
-                            </button>
-                          </div>
-                        </td>
+               <td className="px-5 py-4 whitespace-nowrap">
+  <span className="px-2 py-0.5 font-mono text-xs text-gray-600 bg-gray-100 rounded">{c.client_id}</span>
+</td>
+<td className="px-5 py-4 text-gray-600 whitespace-nowrap">{c.account || '—'}</td>
+<td className="px-5 py-4 min-w-[220px]">
+  <div className="flex items-center gap-3">
+    <div className="flex items-center justify-center text-xs font-medium text-gray-600 bg-gray-100 rounded-full w-9 h-9 shrink-0">
+      {getInitials(c.business_name)}
+    </div>
+    <p className="flex items-center gap-2 text-gray-800">
+      {c.business_name || '—'}
+      {isNewClient(c) && !isInactive(c) && (
+        <span title="New client" className="w-1.5 h-1.5 bg-teal-600 rounded-full" />
+      )}
+    </p>
+  </div>
+</td>
+<td className="px-5 py-4 text-gray-600 min-w-[180px]">{c.trade_name || '—'}</td>
+<td className="px-5 py-4 text-gray-600 max-w-[280px]">
+  <span title={c.registered_business_address} className="block truncate">
+    {c.registered_business_address || '—'}
+  </span>
+</td>
+<td className="px-5 py-4 text-gray-600 whitespace-nowrap">{c.email_address || '—'}</td>
+<td className="px-5 py-4 font-mono text-xs text-gray-600 whitespace-nowrap">{c.contact_number || '—'}</td>
+                <td className="sticky right-0 px-5 py-4 bg-white whitespace-nowrap group-hover:bg-gray-50">
+  <div className="flex items-center justify-center gap-1">
+        <button onClick={() => setSelectedClient(c)} title="View" className={iconBtn}>
+      <Eye size={15} />
+    </button>
+    {isInactive(c) ? (
+      <button onClick={() => setClientActive(c, true)} title="Reactivate" className={iconBtn}>
+        <RotateCcw size={15} />
+      </button>
+    ) : (
+      <button onClick={() => setClientActive(c, false)} title="Deactivate" className={iconBtn}>
+        <Trash2 size={15} />
+      </button>
+    )}
+  </div>
+</td>
                       </tr>
                     );
                   })}
@@ -974,8 +1013,8 @@ export default function ClientProfileList() {
               )}
               {selectedClient.approval_status && (
                 <span className={`px-2 py-0.5 text-xs font-medium rounded capitalize ${statusColor(selectedClient.approval_status)}`}>
-                  {selectedClient.approval_status}
-                </span>
+  {statusLabel(selectedClient.approval_status)}
+</span>
               )}
             </div>
 
@@ -1039,9 +1078,18 @@ export default function ClientProfileList() {
             </div>
           </div>
 
-          <div className="flex justify-end px-6 py-4 border-t border-gray-100 shrink-0">
-            <button onClick={() => setSelectedClient(null)} className={btnGhost}>Close</button>
-          </div>
+         <div className="flex justify-end gap-2 px-6 py-4 border-t border-gray-100 shrink-0">
+  {selectedClient.approval_status === 'inactive' ? (
+    <button onClick={() => setClientActive(selectedClient, true)} className={btnPrimary}>
+      <RotateCcw size={14} /> Reactivate
+    </button>
+  ) : (
+    <button onClick={() => setClientActive(selectedClient, false)} className={btnGhost}>
+      <Trash2 size={14} /> Deactivate
+    </button>
+  )}
+  <button onClick={() => setSelectedClient(null)} className={btnGhost}>Close</button>
+</div>
         </Modal>
       )}
 

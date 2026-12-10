@@ -17,7 +17,6 @@ const inputCls =
 const labelCls = "block text-xs font-medium text-gray-500 mb-1";
 const GREEN = "#1a5c2e";
 const RED = "#c0392b";
-
 const OTHER = "__other__"; // remittance na hindi matag sa specific account
 
 function fmt(n) {
@@ -42,7 +41,6 @@ const PAYMENT_METHODS = [
   { value: "cash", label: "Cash" },
   { value: "cheque", label: "Cheque" },
   { value: "bank_transfer", label: "Bank Transfer" },
-  { value: "other", label: "Other" },
 ];
 
 const RECEIVING_BANKS = [
@@ -173,7 +171,47 @@ function splitRemittance(amount, st) {
   if (left > 0.005) bd[OTHER] = r2((bd[OTHER] || 0) + left);
   return bd;
 }
+const fetchAll = async (buildQuery) => {
+  let all = [];
+  while (true) {
+    const { data, error } = await buildQuery().range(
+      all.length,
+      all.length + 999,
+    );
+    if (error) throw error;
+    if (!data.length) return all;
+    all = all.concat(data);
+  }
+};
 
+// Para sa .in(...) na maraming ids: hinahati sa chunks para hindi humaba ang URL
+const fetchAllIn = async (ids, buildQuery) => {
+  const out = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const part = ids.slice(i, i + 100);
+    out.push(...(await fetchAll(() => buildQuery(part))));
+  }
+  return out;
+};
+const Sk = ({ className = "", style }) => (
+  <div className={`dash-shimmer rounded ${className}`} style={style} />
+);
+
+const ShimmerStyle = () => (
+  <style>{`
+    @keyframes dashShimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+    .dash-shimmer {
+      background: #e9edf1;
+      background-image: linear-gradient(90deg, #e9edf1 0px, #f6f8fa 80px, #e9edf1 160px);
+      background-size: 800px 100%;
+      background-repeat: no-repeat;
+      animation: dashShimmer 1.4s linear infinite;
+    }
+  `}</style>
+);
+
+/**
+ * Props:
 /**
  * Props:
  *  - currentUser: same shape used elsewhere (fullName / full_name)
@@ -364,13 +402,15 @@ export default function RecordPayment({
     if (!client) return;
     setSoaLoading(true);
     try {
-      const { data: statements, error: stErr } = await supabase
-        .from("billing_statements")
-        .select("id, soa_number, soa_date, due_date, status")
-        .eq("client_id", client.client_id)
-        .in("status", ["approved", "unpaid"])
-        .order("soa_date", { ascending: false });
-      if (stErr) throw stErr;
+          const statements = await fetchAll(() =>
+        supabase
+          .from("billing_statements")
+          .select("id, soa_number, soa_date, due_date, status")
+          .eq("client_id", client.client_id)
+          .in("status", ["approved", "unpaid"])
+          .order("soa_date", { ascending: false })
+          .order("id", { ascending: true }),
+      );
 
       const billingIds = (statements || []).map((s) => s.id);
       if (billingIds.length === 0) {
@@ -378,11 +418,13 @@ export default function RecordPayment({
         return;
       }
 
-      const { data: items, error: itErr } = await supabase
-        .from("billing_items")
-        .select("billing_id, amount, item_type")
-        .in("billing_id", billingIds);
-      if (itErr) throw itErr;
+          const items = await fetchAllIn(billingIds, (ids) =>
+        supabase
+          .from("billing_items")
+          .select("billing_id, amount, item_type")
+          .in("billing_id", ids)
+          .order("id", { ascending: true }),
+      );
       const incomeChargeTotals = {};
       const remittanceChargeTotals = {};
       (items || []).forEach((i) => {
@@ -394,11 +436,13 @@ export default function RecordPayment({
           (bucket[i.billing_id] || 0) + (Number(i.amount) || 0);
       });
 
-      const { data: receipts, error: orErr } = await supabase
-        .from("official_receipts")
-        .select("billing_id, amount, income_amount, remittance_amount")
-        .in("billing_id", billingIds);
-      if (orErr) throw orErr;
+          const receipts = await fetchAllIn(billingIds, (ids) =>
+        supabase
+          .from("official_receipts")
+          .select("billing_id, amount, income_amount, remittance_amount")
+          .in("billing_id", ids)
+          .order("id", { ascending: true }),
+      );
       const incomePaidTotals = {};
       const remittancePaidTotals = {};
       (receipts || []).forEach((r) => {
@@ -933,6 +977,32 @@ if (already?.length) {
         const v = Number(origBd[k]) || 0;
         if (Math.abs(v) > 0.005) reversalBd[k] = -Math.abs(v);
       });
+// sobrang bayad ng receipt na ito = amount - na-apply sa SOA
+const applied =
+  Number(original.income_amount || 0) +
+  Number(original.remittance_amount || 0);
+const excess =
+  original.billing_id && original.payment_method !== "credit" && applied > 0
+    ? r2(Number(original.amount) - applied)
+    : 0;
+let creditBalance = 0;
+if (excess > 0.005) {
+  const { data: credit, error: creditReadErr } = await supabase
+    .from("client_credits")
+    .select("balance")
+    .eq("client_id", original.client_id)
+    .maybeSingle();
+  if (creditReadErr) throw creditReadErr;
+  creditBalance = Number(credit?.balance || 0);
+  if (creditBalance + 0.005 < excess) {
+    setMessage(
+      "Nagamit na ang credit mula sa bayad na ito. I-reverse muna ang Apply credit.",
+    );
+    setMessageType("error");
+    setReversing(false);
+    return;
+  }
+}
 const wasDeposited = original.deposit_status === "deposited";
       const reversalInvoiceNumber = await generateInvoiceNumber();
       const { data, error } = await supabase
@@ -986,6 +1056,16 @@ if (original.payment_method === "credit") {
       .insert([{ client_id: original.client_id, balance: back }]);
   }
 }
+        if (excess > 0.005) {
+        const { error: creditSaveErr } = await supabase
+          .from("client_credits")
+          .update({
+            balance: r2(creditBalance - excess),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("client_id", original.client_id);
+        if (creditSaveErr) throw creditSaveErr;
+      }
       if (original.billing_id) {
         await supabase
           .from("billing_statements")
@@ -1019,49 +1099,88 @@ if (original.payment_method === "credit") {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      {/* Top bar */}
-      <div className="sticky top-0 z-20 flex items-center justify-between px-6 py-4 bg-white border-b border-gray-100">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={onClose}
-            className="p-2 text-gray-400 transition rounded-md hover:text-gray-600 hover:bg-gray-100"
-          >
-            <FaArrowLeft size={14} />
-          </button>
-          <div
-            className="flex items-center justify-center rounded-full w-9 h-9"
-            style={{ background: "#e8f5ec" }}
-          >
-            <FaMoneyBillWave size={14} style={{ color: GREEN }} />
+      <ShimmerStyle />
+
+
+          {/* Header */}
+      <div className="px-6 pt-6">
+        <div
+          className="relative overflow-hidden rounded-2xl"
+          style={{
+            background:
+              "linear-gradient(120deg, #14240a 0%, #2a4a0c 55%, #4d7c0f 130%)",
+          }}
+        >
+          <div className="absolute rounded-full -right-10 -top-16 w-64 h-64 opacity-[0.07] bg-white" />
+          <div className="absolute rounded-full right-40 -bottom-24 w-56 h-56 opacity-[0.05] bg-white" />
+
+          <div className="relative flex flex-wrap items-center justify-between gap-4 px-6 py-5">
+            <div className="flex items-center gap-4">
+             
+              <div>
+                <p className="text-[11px] font-semibold tracking-widest uppercase text-white/50">
+                  Collections
+                </p>
+                <h1 className="mt-1 text-2xl font-semibold leading-tight text-white">
+                  Record Payment
+                </h1>
+                <p className="text-sm text-white/60 mt-0.5">
+                  {selectedClient
+                    ? getClientPrimaryName(selectedClient)
+                    : "Select a client to start."}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="px-4 py-2 border rounded-xl bg-white/10 border-white/10 backdrop-blur">
+                <p className="text-[11px] font-medium text-white/60">
+                  Invoice no.
+                </p>
+                <p className="font-mono text-lg font-semibold text-white">
+                  {invoiceNumber}
+                </p>
+              </div>
+              {selectedClient && (
+                <div className="px-4 py-2 border rounded-xl bg-white/10 border-white/10 backdrop-blur">
+                  <p className="text-[11px] font-medium text-white/60">
+                    Outstanding
+                  </p>
+                             {soaLoading ? (
+                    <Sk className="w-24 h-6 mt-0.5 !bg-white/20 !bg-none" />
+                  ) : (
+                    <p className="font-mono text-lg font-semibold text-white">
+                      ₱
+                      {fmt(
+                        outstandingSOAs.reduce((s, b) => s + b.balance, 0),
+                      )}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <button
+                onClick={() => setShowReversalModal(true)}
+                className="flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white transition border rounded-md bg-white/10 border-white/20 hover:bg-white/20"
+              >
+                <FaUndo size={12} />
+                Reversal Entry
+              </button>
+              <button
+                onClick={handleSubmit}
+                disabled={saving}
+                className="flex items-center gap-2 px-5 py-2.5 text-sm font-semibold transition bg-white rounded-md hover:bg-gray-100 disabled:opacity-50"
+                style={{ color: "#14240a" }}
+              >
+                <FaReceipt size={12} />
+                {saving ? "Saving..." : "Record Payment"}
+              </button>
+            </div>
           </div>
-          <div>
-            <h1 className="text-sm font-semibold text-gray-800">
-              Record Payment
-            </h1>
-            <p className="font-mono text-xs text-gray-400">
-              Invoice {invoiceNumber}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setShowReversalModal(true)}
-            className="flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-red-600 transition border border-red-200 rounded-md hover:bg-red-50"
-          >
-            <FaUndo size={12} />
-            Reversal Entry
-          </button>
-          <button
-            onClick={handleSubmit}
-            disabled={saving}
-            className="flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white transition rounded-md disabled:opacity-50"
-            style={{ background: GREEN }}
-          >
-            <FaReceipt size={12} />
-            {saving ? "Saving..." : "Record Payment"}
-          </button>
         </div>
       </div>
+
+    
 
       {/* Message */}
       {message && (
@@ -1197,9 +1316,23 @@ if (original.payment_method === "credit") {
           {selectedClient && (
             <div className="p-5 bg-white border border-gray-100 rounded-xl">
               <label className={labelCls}>Outstanding Statements</label>
-              {soaLoading ? (
-                <div className="flex justify-center py-4">
-                  <div className="w-4 h-4 border-2 border-blue-500 rounded-full border-t-transparent animate-spin" />
+                     {soaLoading ? (
+                <div className="space-y-1.5">
+                  {Array.from({ length: 4 }, (_, i) => (
+                    <div
+                      key={i}
+                      className="flex items-center justify-between px-3 py-2.5 border border-gray-100 rounded-md"
+                    >
+                      <div className="space-y-1.5">
+                        <Sk className="h-3 w-28" />
+                        <Sk className="h-2.5 w-20" />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Sk className="w-16 h-3 ml-auto" />
+                        <Sk className="w-10 h-2.5 ml-auto" />
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ) : outstandingSOAs.length === 0 ? (
                 <p className="px-3 py-2 text-xs text-gray-400 border border-gray-200 border-dashed rounded-md">
@@ -1319,9 +1452,21 @@ if (original.payment_method === "credit") {
                 </span>
               </div>
 
-              {itemsLoading ? (
-                <div className="flex justify-center py-6">
-                  <div className="w-4 h-4 border-2 border-blue-500 rounded-full border-t-transparent animate-spin" />
+                     {itemsLoading ? (
+                <div className="overflow-hidden border border-gray-100 rounded-lg">
+                  <div className="h-8 bg-gray-50" />
+                  {Array.from({ length: 5 }, (_, i) => (
+                    <div
+                      key={i}
+                      className="flex items-center gap-4 px-3 py-3 border-t border-gray-50"
+                    >
+                      <Sk className="w-16 h-3" />
+                      <Sk className="flex-1 h-3" />
+                      <Sk className="h-3 w-14" />
+                      <Sk className="w-16 h-5 !rounded-full" />
+                      <Sk className="w-20 h-3" />
+                    </div>
+                  ))}
                 </div>
               ) : billingItems.length === 0 ? (
                 <p className="px-3 py-2 text-xs text-gray-400 border border-gray-200 border-dashed rounded-md">
@@ -1542,7 +1687,6 @@ if (original.payment_method === "credit") {
                     <span className="font-mono font-semibold text-gray-600">
                       ₱{fmt(generalTotal)}
                     </span>{" "}
-                    — lagyan ng dalawa kung magkahalo ang binayaran.
                   </p>
                 </div>
               )}

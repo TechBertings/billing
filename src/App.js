@@ -30,10 +30,12 @@ import AuditTrail from './page/Reports/audit_trail';
 import FundRequestApproval from './page/Approval/fund_request_approval';
 import FundRequestReports from './page/Reports/fund_request_reports';
 import BillingSummary from './page/Reports/billing_summary';
+import BillingMonitoring from './page/Reports/billing_monitoring';
 import RemittancesPayables from './page/Reports/remittances_payables_reports';
 import IncomeReportDeposited from './page/Reports/income_report';
 import ClientInformationReport from './page/Reports/client_information_report';
 import EmployeeInformationReport from './page/Reports/employee_information_report';
+import PermitExpirationReport from './page/Reports/permit_expiration_report';  
 import OperatingExpensesReport from './page/Reports/operating_expenses';
 import JobPosting from './page/JobPosting/job_posting';
 
@@ -178,8 +180,9 @@ function App() {
       case 'ARAgingReport':             return <ARAgingReport />;
       case 'FinancialReports':          return <FinancialReports />;
       case 'FundRequestApproval':       return <FundRequestApproval currentUser={currentUser} />;
-      case 'FundRequestReports':        return <FundRequestReports />;
+      case 'FundRequestReports':        return <FundRequestReports />;;
       case 'BillingSummary':            return <BillingSummary />;
+      case 'BillingMonitoring':             return <BillingMonitoring />;
       case 'RemittancesPayables':       return <RemittancesPayables currentUser={currentUser} />;
       case 'IncomeReportDeposited':     return <IncomeReportDeposited />;
       case 'OperatingExpensesReport':   return <OperatingExpensesReport />;
@@ -188,6 +191,7 @@ function App() {
       case 'AuditTrail':                return <AuditTrail />;
       case 'ClientInformationReport':   return <ClientInformationReport />;
       case 'EmployeeInformationReport': return <EmployeeInformationReport />;
+      case 'PermitExpirationReport':    return <PermitExpirationReport />;   // ← NEW
       case 'JobPosting':                return <JobPosting />;
 
       case 'ReceivablesList':

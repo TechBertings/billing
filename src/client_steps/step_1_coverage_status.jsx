@@ -69,5 +69,5 @@ export default function Step1CoverageStatus({ formData, handleChange, dropdowns,
       </Field>
 
     </div>
-  );
+  ); 
 }

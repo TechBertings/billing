@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import {
   FaBars,
   FaBell,
@@ -14,7 +14,10 @@ import {
   FaHourglassHalf,
   FaUndo,
 } from "react-icons/fa";
+
 import { supabase, notificationAPI } from "../lib/supabaseClient";
+import { getAllMenuItems } from "../components/sidebar"; 
+import { filterMenuByRole } from "../Maintenance/role_permission";
 
 // ─── HELPERS ─────────────────────────────────────────────────────────────────
 const timeAgo = (date) => {
@@ -152,7 +155,8 @@ const Avatar = ({ user, size = "w-8 h-8", text = "text-xs" }) => {
 };
 
 // ─── COMPONENT ───────────────────────────────────────────────────────────────
-const Header = ({ toggleSidebar, user, onLogout, onNotificationClick }) => {
+
+const Header = ({ toggleSidebar, sidebarOpen, user, onLogout, onNotificationClick, onNavigate }) => {
   const [showNotif, setShowNotif] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [notifications, setNotifications] = useState([]);
@@ -170,7 +174,66 @@ const Header = ({ toggleSidebar, user, onLogout, onNotificationClick }) => {
   const profileRef = useRef(null);
   const toastTimer = useRef(null);
   const ringTimer = useRef(null);
+  // Global menu search
+  const [query, setQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const searchRef = useRef(null);
+  const searchBoxRef = useRef(null);
 
+  const searchResults = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q || !user?.role) return [];
+    const out = [];
+    filterMenuByRole(getAllMenuItems(), user.role).forEach((item) => {
+      if (item.path === "login") return;
+      if (item.submenu) {
+        item.submenu.forEach((s) => {
+          const hit = [s.label, s.group, item.label].some((x) => (x || "").toLowerCase().includes(q));
+          if (hit) out.push({ path: s.path, label: s.label, parent: item.label, icon: s.icon });
+        });
+      } else if (item.label.toLowerCase().includes(q)) {
+        out.push({ path: item.path, label: item.label, parent: item.category || "Menu", icon: item.icon });
+      }
+    });
+    return out.slice(0, 8);
+  }, [query, user?.role]);
+
+  const goTo = (path) => {
+    onNavigate?.(path);
+    setQuery("");
+    setSearchOpen(false);
+    searchRef.current?.blur();
+  };
+
+  const onSearchKey = (e) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActiveIdx((i) => Math.min(i + 1, searchResults.length - 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveIdx((i) => Math.max(i - 1, 0));
+    } else if (e.key === "Enter" && searchResults[activeIdx]) {
+      goTo(searchResults[activeIdx].path);
+    } else if (e.key === "Escape") {
+      setQuery("");
+      setSearchOpen(false);
+      e.currentTarget.blur();
+    }
+  };
+
+  // Ctrl/Cmd + K
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const displayName = user?.full_name || user?.fullName || "User";
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -224,6 +287,7 @@ const Header = ({ toggleSidebar, user, onLogout, onNotificationClick }) => {
     const handler = (e) => {
       if (notifRef.current && !notifRef.current.contains(e.target)) setShowNotif(false);
       if (profileRef.current && !profileRef.current.contains(e.target)) setShowProfile(false);
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target)) setSearchOpen(false);
     };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
@@ -582,29 +646,69 @@ const Header = ({ toggleSidebar, user, onLogout, onNotificationClick }) => {
         .anim-modal { animation: modalIn .25s ease-out; }
         .anim-item { animation: itemIn .25s ease-out both; }
         .anim-bar { animation: shrinkBar 5s linear forwards; }
+  // AFTER
       `}</style>
 
-      <header className="fixed top-0 left-0 right-0 z-30 flex items-center h-16 px-6 text-gray-700 bg-white border-b border-gray-200">
+      <header className="fixed top-0 left-0 right-0 z-30 flex items-center h-16 pr-6 text-gray-700 bg-white border-b border-gray-200">
+        {/* Brand zone: kasing-lapad ng sidebar */}
+        <div
+          className={`flex items-center h-full shrink-0 border-r border-gray-200 transition-[width] duration-300 ${
+            sidebarOpen ? "w-72 px-5 gap-2.5" : "w-20 justify-center"
+          }`}
+        >
+          <img src="/DATS_LOGO.png" alt="DATS" className="object-contain w-8 h-8" />
+          {sidebarOpen && <h1 className="text-base font-semibold text-black">DATS</h1>}
+        </div>
+
         <button
           onClick={toggleSidebar}
-          className="p-2 mr-6 text-lg text-gray-400 transition-colors duration-150 rounded-lg hover:bg-gray-100 hover:text-black"
+          aria-label="Toggle sidebar"
+          className="p-2 mx-4 text-lg text-gray-400 transition-colors duration-150 rounded-lg hover:bg-gray-100 hover:text-black"
         >
           <FaBars />
         </button>
 
-        <div className="flex items-center gap-2.5">
-          <img src="/DATS_LOGO.png" alt="DATS" className="object-contain w-8 h-8" />
-          <h1 className="text-base font-semibold text-black">DATS</h1>
-        </div>
-
-        <div className="items-center flex-1 hidden max-w-md ml-8 md:flex">
-          <div className="relative w-full">
-            <FaSearch className="absolute text-xs text-gray-400 -translate-y-1/2 left-3 top-1/2" />
+        {/* Global menu search */}
+        <div className="items-center flex-1 hidden max-w-md md:flex">
+          <div className="relative w-full" ref={searchBoxRef}>
+            <FaSearch className="absolute text-xs text-gray-400 -translate-y-1/2 pointer-events-none left-3 top-1/2" />
             <input
+              ref={searchRef}
               type="text"
-              placeholder="Search invoices, customers..."
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setActiveIdx(0);
+                setSearchOpen(true);
+              }}
+              onFocus={() => setSearchOpen(true)}
+              onKeyDown={onSearchKey}
+              placeholder="Search pages... (Ctrl K)"
               className="w-full py-2 pr-4 text-sm text-gray-700 placeholder-gray-400 transition-colors border border-gray-200 rounded-lg pl-9 bg-gray-50 focus:outline-none focus:border-black focus:bg-white"
             />
+
+            {searchOpen && query.trim() && (
+              <div className="absolute left-0 right-0 mt-2 overflow-hidden bg-white border border-gray-200 shadow-xl rounded-xl anim-drop">
+                {searchResults.length === 0 ? (
+                  <p className="px-4 py-6 text-sm text-center text-gray-400">No pages match "{query}"</p>
+                ) : (
+                  searchResults.map((r, i) => (
+                    <button
+                      key={r.path}
+                      onMouseEnter={() => setActiveIdx(i)}
+                      onClick={() => goTo(r.path)}
+                      className={`flex items-center w-full gap-3 px-4 py-2.5 text-left ${
+                        i === activeIdx ? "bg-gray-100" : ""
+                      }`}
+                    >
+                      <span className="text-xs text-gray-400 shrink-0">{r.icon}</span>
+                      <span className="flex-1 text-sm text-black">{r.label}</span>
+                      <span className="text-[11px] text-gray-400">{r.parent}</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
           </div>
         </div>
 

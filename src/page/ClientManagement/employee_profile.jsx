@@ -6,7 +6,7 @@ import {
   FaEdit,
   FaTrash,
   FaTimes,
-  FaUsers,
+  FaChevronRight,
   FaSave,
   FaUndo,
 } from "react-icons/fa";
@@ -72,17 +72,11 @@ const emptyEmployee = {
 };
 
 const generateEmpCode = async (clientId) => {
-  const { data } = await supabase
-    .from("employee_profile")
-    .select("emp_code")
-    .eq("client_id", clientId)
-    .order("emp_code", { ascending: false })
-    .limit(1);
-  const last = data?.[0]?.emp_code?.split("-").pop();
-  const next = String((parseInt(last) || 0) + 1).padStart(3, "0");
-  return `EMP-${next}`;
+  const rows = await fetchAll(() =>
+    supabase.from("employee_profile").select("emp_code").eq("client_id", clientId).order("id"));
+  const max = rows.reduce((m, r) => Math.max(m, parseInt(r.emp_code?.split("-").pop()) || 0), 0);
+  return `EMP-${String(max + 1).padStart(3, "0")}`;
 };
-
 
 const recomputeContributions = (salary, sssBrackets, cfg) => {
   const s = computeSSS(salary, sssBrackets);
@@ -98,6 +92,112 @@ const recomputeContributions = (salary, sssBrackets, cfg) => {
   };
 };
 
+const PAGE_SIZE = 25;
+
+// Kinukuha ang LAHAT ng rows, batch by batch
+const fetchAll = async (buildQuery) => {
+  let all = [];
+  while (true) {
+    const { data, error } = await buildQuery().range(all.length, all.length + 999);
+    if (error) throw error;
+    if (!data.length) return all;
+    all = all.concat(data);
+  }
+};
+
+const Pager = ({ page, total, onChange }) => {
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const from = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
+  const to = Math.min(page * PAGE_SIZE, total);
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 mt-3 text-xs text-slate-500">
+      <span>
+        Showing {from}–{to} of {total}
+      </span>
+      <div className="flex items-center gap-2">
+        <button
+          disabled={page <= 1}
+          onClick={() => onChange(page - 1)}
+          className="px-3 py-1.5 bg-white border rounded-md border-slate-200 hover:bg-slate-50 disabled:opacity-40"
+        >
+          Previous
+        </button>
+        <span>
+          Page {page} of {pages}
+        </span>
+        <button
+          disabled={page >= pages}
+          onClick={() => onChange(page + 1)}
+          className="px-3 py-1.5 bg-white border rounded-md border-slate-200 hover:bg-slate-50 disabled:opacity-40"
+        >
+          Next
+        </button>
+      </div>
+    </div>
+  );
+};
+
+const Sk = ({ className = "", style }) => (
+  <div className={`dash-shimmer rounded ${className}`} style={style} />
+);
+
+const ShimmerStyle = () => (
+  <style>{`
+    @keyframes dashShimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+    .dash-shimmer {
+      background: #e9edf1;
+      background-image: linear-gradient(90deg, #e9edf1 0px, #f6f8fa 80px, #e9edf1 160px);
+      background-size: 800px 100%;
+      background-repeat: no-repeat;
+      animation: dashShimmer 1.4s linear infinite;
+    }
+  `}</style>
+);
+
+const initials = (name = "") =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((n) => n[0])
+    .join("")
+    .toUpperCase() || "—";
+
+const Hero = ({ eyebrow, title, subtitle, children }) => (
+  <div
+    className="relative mb-6 overflow-hidden rounded-2xl"
+    style={{
+      background:
+        "linear-gradient(120deg, #14240a 0%, #2a4a0c 55%, #4d7c0f 130%)",
+    }}
+  >
+    <div className="absolute rounded-full -right-10 -top-16 w-64 h-64 opacity-[0.07] bg-white" />
+    <div className="absolute rounded-full right-40 -bottom-24 w-56 h-56 opacity-[0.05] bg-white" />
+    <div className="relative flex flex-wrap items-center justify-between gap-4 px-6 py-5">
+      <div>
+        <p className="text-[11px] font-semibold tracking-widest uppercase text-white/50">
+          {eyebrow}
+        </p>
+        <h1 className="mt-1 text-2xl font-semibold leading-tight text-white">
+          {title}
+        </h1>
+        {subtitle && <p className="text-sm text-white/60 mt-0.5">{subtitle}</p>}
+      </div>
+      <div className="flex flex-wrap items-center gap-3">{children}</div>
+    </div>
+  </div>
+);
+
+const Stat = ({ label, value, loading }) => (
+  <div className="px-4 py-2 border rounded-xl bg-white/10 border-white/10 backdrop-blur">
+    <p className="text-[11px] font-medium text-white/60">{label}</p>
+    {loading ? (
+      <Sk className="w-16 h-6 mt-0.5 !bg-white/20 !bg-none" />
+    ) : (
+      <p className="font-mono text-lg font-semibold text-white">{value}</p>
+    )}
+  </div>
+);
 export default function EmployeeProfile() {
   const { config: cfg, loading: cfgLoading } = useContributionConfig();
   // SSS is fully separate now — sourced from sss_bracket_table, hindi na
@@ -109,7 +209,9 @@ export default function EmployeeProfile() {
   const [clientSearch, setClientSearch] = useState("");
   const [selectedClient, setSelectedClient] = useState(null);
   const [empCounts, setEmpCounts] = useState({});
-
+const [clientPage, setClientPage] = useState(1);
+const [clientTotal, setClientTotal] = useState(0);
+const [empPage, setEmpPage] = useState(1);
   const [employees, setEmployees] = useState([]);
   const [empLoading, setEmpLoading] = useState(false);
   const [empSearch, setEmpSearch] = useState("");
@@ -120,63 +222,70 @@ export default function EmployeeProfile() {
   const [message, setMessage] = useState("");
   const [messageType, setMessageType] = useState("");
 
-  const fetchClients = useCallback(async () => {
-    setClientsLoading(true);
-    const { data, error } = await supabase
-      .from("client_profile")
-      .select(
-        "id, client_id, business_name, trade_name, first_name, middle_name, last_name, tin, account, status, approval_status",
-      )
-      .eq("approval_status", "approved")
-      .order("business_name", { ascending: true });
-    if (!error) setClients(data || []);
-    setClientsLoading(false);
-  }, []);
+const fetchClients = useCallback(async () => {
+  setClientsLoading(true);
+  const from = (clientPage - 1) * PAGE_SIZE;
+  let query = supabase
+    .from("client_profile")
+    .select("id, client_id, business_name, trade_name, first_name, middle_name, last_name, tin, account, status, approval_status", { count: "exact" })
+    .eq("approval_status", "approved");
 
-  useEffect(() => {
-    fetchClients();
-  }, [fetchClients]);
-
-  useEffect(() => {
-    const fetchCounts = async () => {
-      const { data } = await supabase
-        .from("employee_profile")
-        .select("client_id");
-      const counts = {};
-      (data || []).forEach((r) => {
-        if (!r.client_id) return;
-        counts[r.client_id] = (counts[r.client_id] || 0) + 1;
-      });
-      setEmpCounts(counts);
-    };
-    fetchCounts();
-  }, [employees]);
-
-  const filteredClients = clients.filter((c) => {
-    const term = clientSearch.toLowerCase();
-    if (!term) return true;
-    return (
-      getClientPrimaryName(c).toLowerCase().includes(term) ||
-      (c.client_id || "").toLowerCase().includes(term) ||
-      (c.trade_name || "").toLowerCase().includes(term) ||
-      (c.tin || "").toLowerCase().includes(term)
+  clientSearch.replace(/[,()"\\%]/g, " ").split(/\s+/).filter(Boolean).forEach((word) => {
+    query = query.or(
+      ["client_id", "business_name", "trade_name", "first_name", "middle_name", "last_name", "tin"]
+        .map((col) => `${col}.ilike.%${word}%`).join(","),
     );
   });
 
-  const fetchEmployees = useCallback(async (clientId) => {
-    setEmpLoading(true);
-    const { data, error } = await supabase
-      .from("employee_profile")
-      .select("*")
-      .eq("client_id", clientId)
-      .order("last_name", { ascending: true });
-    if (!error) setEmployees(data || []);
-    setEmpLoading(false);
-  }, []);
+  const { data, count, error } = await query
+    .order("business_name").order("id")
+    .range(from, from + PAGE_SIZE - 1);
+  if (!error) {
+    setClients(data || []);
+    setClientTotal(count || 0);
+  }
+  setClientsLoading(false);
+}, [clientPage, clientSearch]);
+
+useEffect(() => {
+  const timer = setTimeout(fetchClients, 300);
+  return () => clearTimeout(timer);
+}, [fetchClients]);
+
+useEffect(() => {
+  const fetchCounts = async () => {
+    const entries = await Promise.all(
+      clients.map(async (c) => {
+        const { count } = await supabase
+          .from("employee_profile")
+          .select("id", { count: "exact", head: true })
+          .eq("client_id", c.client_id);
+        return [c.client_id, count || 0];
+      }),
+    );
+    setEmpCounts(Object.fromEntries(entries));
+  };
+  fetchCounts();
+}, [clients]);
+
+const fetchEmployees = useCallback(async (clientId) => {
+  setEmpLoading(true);
+  try {
+    const data = await fetchAll(() =>
+      supabase.from("employee_profile").select("*").eq("client_id", clientId).order("last_name").order("id"));
+    setEmployees(data);
+  } catch (err) {
+    setMessage(`Error: ${err.message}`);
+    setMessageType("error");
+  }
+  setEmpLoading(false);
+}, []);
 
   const openClient = (c) => {
     setSelectedClient(c);
     setEmpSearch("");
+    setEmpPage(1);
+    setEmployees([]);
     fetchEmployees(c.client_id);
   };
 
@@ -186,18 +295,20 @@ export default function EmployeeProfile() {
     fetchClients();
   };
 
-  const filteredEmployees = employees.filter((e) => {
-    const term = empSearch.toLowerCase();
-    if (!term) return true;
-    return (
-      (e.emp_name || "").toLowerCase().includes(term) ||
-      (e.last_name || "").toLowerCase().includes(term) ||
-      (e.first_name || "").toLowerCase().includes(term) ||
-      (e.position || "").toLowerCase().includes(term) ||
-      (e.emp_code || "").toLowerCase().includes(term)
-    );
-  });
+const filteredEmployees = employees.filter((e) => {
+  const term = empSearch.toLowerCase();
+  if (!term) return true;
+  return (
+    (e.emp_name || "").toLowerCase().includes(term) ||
+    (e.last_name || "").toLowerCase().includes(term) ||
+    (e.first_name || "").toLowerCase().includes(term) ||
+    (e.position || "").toLowerCase().includes(term) ||
+    (e.emp_code || "").toLowerCase().includes(term)
+  );
+});
 
+const safePage = Math.min(empPage, Math.max(1, Math.ceil(filteredEmployees.length / PAGE_SIZE)));
+const pageEmployees = filteredEmployees.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
   const openAddModal = async () => {
     const code = await generateEmpCode(selectedClient.client_id);
     setForm({ ...emptyEmployee, emp_code: code });
@@ -409,20 +520,22 @@ export default function EmployeeProfile() {
 
   const TOTAL_COLS = 24;
 
-  if (!selectedClient) {
+   if (!selectedClient) {
     return (
-      <div className="px-6 py-6">
-        <div className="pb-5 mb-6 border-b border-slate-200">
-          <p className="text-[11px] font-semibold tracking-widest text-slate-400 uppercase mb-1">
-            Employee Management
-          </p>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Select a Client
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Choose a client to view or manage their employees.
-          </p>
-        </div>
+      <div className="min-h-screen px-6 py-6 bg-gray-50">
+        <ShimmerStyle />
+
+        <Hero
+          eyebrow="Employee Management"
+          title="Select a Client"
+          subtitle="Choose a client to view or manage their employees."
+        >
+          <Stat
+            label="Approved clients"
+            value={clientTotal}
+            loading={clientsLoading && clients.length === 0}
+          />
+        </Hero>
 
         <div className="relative max-w-md mb-4">
           <FaSearch
@@ -432,13 +545,16 @@ export default function EmployeeProfile() {
           <input
             type="text"
             value={clientSearch}
-            onChange={(e) => setClientSearch(e.target.value)}
+            onChange={(e) => {
+              setClientSearch(e.target.value);
+              setClientPage(1);
+            }}
             placeholder="Search client name, ID, or TIN..."
             className={`${inputCls} pl-9`}
           />
         </div>
 
-        <div className="overflow-hidden bg-white border rounded-lg border-slate-200">
+        <div className="overflow-hidden bg-white border rounded-xl border-slate-200">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50">
@@ -462,40 +578,66 @@ export default function EmployeeProfile() {
             </thead>
             <tbody className="divide-y divide-slate-50">
               {clientsLoading ? (
+                Array.from({ length: 6 }, (_, i) => (
+                  <tr key={i}>
+                    <td className="px-4 py-4">
+                      <Sk className="w-20 h-4" />
+                    </td>
+                    <td className="px-4 py-4">
+                      <div className="flex items-center gap-3">
+                        <Sk className="w-9 h-9 !rounded-full" />
+                        <Sk className="w-48 h-3" />
+                      </div>
+                    </td>
+                    <td className="px-4 py-4">
+                      <Sk className="h-3 w-28" />
+                    </td>
+                    <td className="px-4 py-4">
+                      <Sk className="w-16 h-5 !rounded-full" />
+                    </td>
+                    <td className="px-4 py-4">
+                      <Sk className="w-8 h-4 ml-auto" />
+                    </td>
+                    <td />
+                  </tr>
+                ))
+              ) : clients.length === 0 ? (
                 <tr>
                   <td
                     colSpan={6}
-                    className="px-4 py-8 text-center text-slate-400"
-                  >
-                    Loading clients...
-                  </td>
-                </tr>
-              ) : filteredClients.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={6}
-                    className="px-4 py-8 text-center text-slate-400"
+                    className="px-4 py-12 text-center text-slate-400"
                   >
                     No active clients found.
                   </td>
                 </tr>
               ) : (
-                filteredClients.map((c) => (
+                clients.map((c) => (
                   <tr
                     key={c.id}
                     onClick={() => openClient(c)}
-                    className="transition cursor-pointer hover:bg-slate-50"
+                    className="transition cursor-pointer hover:bg-slate-50 group"
                   >
-                    <td className="px-4 py-3 font-mono text-xs text-slate-500">
-                      {c.client_id}
+                    <td className="px-4 py-3">
+                      <span className="px-2 py-0.5 font-mono text-xs rounded bg-slate-100 text-slate-600">
+                        {c.client_id}
+                      </span>
                     </td>
                     <td className="px-4 py-3">
-                      <p className="font-medium text-slate-800">
-                        {getClientPrimaryName(c)}
-                      </p>
-                      {c.trade_name && (
-                        <p className="text-xs text-slate-400">{c.trade_name}</p>
-                      )}
+                      <div className="flex items-center gap-3">
+                        <div className="flex items-center justify-center text-xs font-semibold rounded-full w-9 h-9 shrink-0 bg-slate-100 text-slate-600">
+                          {initials(getClientPrimaryName(c))}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-medium truncate text-slate-800">
+                            {getClientPrimaryName(c)}
+                          </p>
+                          {c.trade_name && (
+                            <p className="text-xs truncate text-slate-400">
+                              {c.trade_name}
+                            </p>
+                          )}
+                        </div>
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-slate-500">{c.tin || "—"}</td>
                     <td className="px-4 py-3">
@@ -507,11 +649,13 @@ export default function EmployeeProfile() {
                         "—"
                       )}
                     </td>
-                    <td className="px-4 py-3 font-semibold text-right text-slate-700">
-                      {empCounts[c.client_id] || 0}
+                    <td className="px-4 py-3 text-right">
+                      <span className="inline-flex items-center justify-center min-w-[28px] px-2 py-0.5 text-xs font-semibold rounded-full bg-slate-100 text-slate-700">
+                        {empCounts[c.client_id] ?? "—"}
+                      </span>
                     </td>
-                    <td className="px-2 py-3 text-slate-300">
-                      <FaUsers size={12} />
+                    <td className="px-3 py-3 text-slate-300 group-hover:text-slate-500">
+                      <FaChevronRight size={11} />
                     </td>
                   </tr>
                 ))
@@ -519,12 +663,15 @@ export default function EmployeeProfile() {
             </tbody>
           </table>
         </div>
+        <Pager page={clientPage} total={clientTotal} onChange={setClientPage} />
       </div>
     );
   }
 
-  return (
-    <div className="px-6 py-6">
+    return (
+    <div className="min-h-screen px-6 py-6 bg-gray-50">
+      <ShimmerStyle />
+
       <button
         onClick={backToClients}
         className="flex items-center gap-2 mb-4 text-sm font-medium transition text-slate-500 hover:text-slate-700"
@@ -532,26 +679,30 @@ export default function EmployeeProfile() {
         <FaArrowLeft size={11} /> Back to Clients
       </button>
 
-      <div className="flex items-center justify-between pb-5 mb-6 border-b border-slate-200">
-        <div>
-          <p className="text-[11px] font-semibold tracking-widest text-slate-400 uppercase mb-1">
-            Employee Management
-          </p>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            {getClientPrimaryName(selectedClient)}
-          </h1>
-          <p className="mt-1 font-mono text-sm text-slate-500">
-            {selectedClient.client_id}
-          </p>
-        </div>
+      <Hero
+        eyebrow="Employee Management"
+        title={getClientPrimaryName(selectedClient)}
+        subtitle={selectedClient.client_id}
+      >
+        <Stat label="Employees" value={employees.length} loading={empLoading} />
+        <Stat
+          label="EE total share"
+          value={`₱${fmt(totalEE)}`}
+          loading={empLoading}
+        />
+        <Stat
+          label="ER total share"
+          value={`₱${fmt(totalER)}`}
+          loading={empLoading}
+        />
         <button
           onClick={openAddModal}
-          className="flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white transition rounded-md hover:opacity-90"
-          style={{ background: ACCENT }}
+          className="flex items-center gap-2 px-4 py-2.5 text-sm font-semibold transition bg-white rounded-md hover:bg-gray-100"
+          style={{ color: "#14240a" }}
         >
           <FaUserPlus size={12} /> Add Employee
         </button>
-      </div>
+      </Hero>
 
       {!cfgLoading && !cfg && (
         <div className="px-4 py-3 mb-4 text-sm border-l-4 rounded-md bg-amber-50 border-amber-500 text-amber-700">
@@ -577,18 +728,46 @@ export default function EmployeeProfile() {
         </div>
       )}
 
-      <div className="relative max-w-sm mb-4">
-        <FaSearch
-          className="absolute -translate-y-1/2 text-slate-300 left-3 top-1/2"
-          size={12}
-        />
-        <input
-          type="text"
-          value={empSearch}
-          onChange={(e) => setEmpSearch(e.target.value)}
-          placeholder="Search employee name or position..."
-          className={`${inputCls} pl-9`}
-        />
+           <div className="grid grid-cols-1 gap-3 mb-4 sm:grid-cols-3">
+        {[
+          ["SSS", totals.sssTotal, "bg-emerald-50 text-emerald-700 border-emerald-100"],
+          ["PhilHealth", totals.phicTotal, "bg-sky-50 text-sky-700 border-sky-100"],
+          ["Pag-IBIG", totals.hdmfTotal, "bg-amber-50 text-amber-700 border-amber-100"],
+        ].map(([label, val, cls]) => (
+          <div key={label} className={`px-4 py-3 border rounded-xl ${cls}`}>
+            <p className="text-[11px] font-semibold uppercase opacity-70">
+              {label} total
+            </p>
+            {empLoading ? (
+              <Sk className="w-24 h-6 mt-1" />
+            ) : (
+              <p className="font-mono text-lg font-semibold">₱{fmt(val)}</p>
+            )}
+          </div>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div className="relative w-full max-w-sm">
+          <FaSearch
+            className="absolute -translate-y-1/2 text-slate-300 left-3 top-1/2"
+            size={12}
+          />
+          <input
+            type="text"
+            value={empSearch}
+            onChange={(e) => {
+              setEmpSearch(e.target.value);
+              setEmpPage(1);
+            }}
+            placeholder="Search employee name or position..."
+            className={`${inputCls} pl-9`}
+          />
+        </div>
+        <p className="text-xs text-slate-500">
+          {filteredEmployees.length} employee
+          {filteredEmployees.length === 1 ? "" : "s"}
+        </p>
       </div>
 
       <div className="overflow-x-auto bg-white border rounded-lg border-slate-200">
@@ -701,15 +880,17 @@ export default function EmployeeProfile() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-50">
-            {empLoading || cfgLoading || sssLoading ? (
-              <tr>
-                <td
-                  colSpan={TOTAL_COLS}
-                  className="px-4 py-8 text-center text-slate-400"
-                >
-                  Loading employees...
-                </td>
-              </tr>
+                      {empLoading || cfgLoading || sssLoading ? (
+              Array.from({ length: 6 }, (_, i) => (
+                <tr key={i}>
+                  <td className="px-3 py-3">
+                    <Sk className="w-40 h-3" />
+                  </td>
+                  <td colSpan={TOTAL_COLS - 1} className="px-3 py-3">
+                    <Sk className="w-full h-3" />
+                  </td>
+                </tr>
+              ))
             ) : filteredEmployees.length === 0 ? (
               <tr>
                 <td
@@ -720,7 +901,7 @@ export default function EmployeeProfile() {
                 </td>
               </tr>
             ) : (
-              filteredEmployees.map((e) => {
+              pageEmployees.map((e) => {
                 const sEc = computeSSS(e.salary_bracket, sssBrackets).ec; // EC lang ang kailangan pang i-compute
                 const sEe = Number(e.sss_ee) || 0;
                 const sEr = Number(e.sss_er) || 0;
@@ -897,7 +1078,7 @@ export default function EmployeeProfile() {
           )}
         </table>
       </div>
-
+<Pager page={safePage} total={filteredEmployees.length} onChange={setEmpPage} />
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
           <div className="w-full max-w-2xl bg-white rounded-lg shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
@@ -1103,7 +1284,7 @@ export default function EmployeeProfile() {
               </div>
 
               <div className="overflow-hidden border rounded-lg border-slate-200">
-                <div className="px-4 py-2 text-xs font-semibold tracking-wide uppercase border-b text-slate-500 bg-slate-50 border-slate-200 flex items-center justify-between">
+                <div className="flex items-center justify-between px-4 py-2 text-xs font-semibold tracking-wide uppercase border-b text-slate-500 bg-slate-50 border-slate-200">
                   <span>Government Contributions</span>
                   <button
                     type="button"

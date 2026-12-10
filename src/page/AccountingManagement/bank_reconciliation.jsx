@@ -30,7 +30,8 @@ const inputCls =
 const labelCls = "block text-xs font-medium text-gray-500 mb-1";
 const readOnlyCls =
   "px-3 py-2 text-sm text-right font-mono border border-gray-200 rounded-md bg-gray-50 text-gray-700";
-
+const numInputCls =
+  "w-44 px-3 py-2 font-mono text-sm text-right border border-gray-200 rounded-md focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-100 disabled:bg-gray-50 disabled:text-gray-400 disabled:cursor-not-allowed";
 function fmt(n) {
   return Number(n || 0).toLocaleString("en-PH", {
     minimumFractionDigits: 2,
@@ -590,6 +591,10 @@ export default function BankReconciliation({ currentUser }) {
   const [clientPaymentsLoading, setClientPaymentsLoading] = useState(false);
   const [paymentsExpanded, setPaymentsExpanded] = useState(false);
 
+  // ── Pending list: bank + day na may deposited receipts pero hindi pa reconciled ──
+  const [pendingDays, setPendingDays] = useState([]);
+  const [pendingLoading, setPendingLoading] = useState(false);
+
   // ── UI ──
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -925,6 +930,57 @@ export default function BankReconciliation({ currentUser }) {
     fetchClientPayments();
   }, [fetchClientPayments]);
 
+  const fetchPendingDays = useCallback(async () => {
+    setPendingLoading(true);
+    try {
+      const { data: receipts, error } = await supabase
+        .from("official_receipts")
+        .select("invoice_number, amount, deposited_date, receiving_bank")
+        .in("payment_method", ["bank_transfer", "cash", "cheque"])
+        .eq("deposit_status", "deposited")
+        .not("deposited_date", "is", null)
+        .order("deposited_date", { ascending: false });
+      if (error) throw error;
+
+      const { data: recons, error: rErr } = await supabase
+        .from("bank_reconciliations")
+        .select("bank_name, statement_date")
+        .eq("is_reconciled", true);
+      if (rErr) throw rErr;
+
+      const done = new Set(
+        (recons || []).map((r) => `${r.bank_name}|${r.statement_date}`),
+      );
+      const codeToBank = { bdo: "BDO", chinabank: "China Bank" };
+
+      const groups = {};
+      (receipts || []).forEach((r) => {
+        const bank = codeToBank[r.receiving_bank];
+        if (!bank) return;
+        const key = `${bank}|${r.deposited_date}`;
+        if (done.has(key)) return;
+        if (!groups[key]) {
+          groups[key] = { key, bank, date: r.deposited_date, count: 0, total: 0 };
+        }
+        groups[key].count += 1;
+        groups[key].total += Number(r.amount || 0);
+      });
+
+      setPendingDays(
+        Object.values(groups).sort((a, b) => (a.date < b.date ? 1 : -1)),
+      );
+    } catch (err) {
+      console.error("fetchPendingDays error:", err);
+      setPendingDays([]);
+    } finally {
+      setPendingLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchPendingDays();
+  }, [fetchPendingDays, isReconciled, reconciliationId]);
+
   // ── Recalculate Totals — F2 (re-pull transactions, recompute) ──
   const handleRecalculate = useCallback(async () => {
     if (!reconciliationId) {
@@ -1015,6 +1071,7 @@ export default function BankReconciliation({ currentUser }) {
       setMessageType(isBalanced ? "success" : "error");
 
       if (thenPrint) window.print();
+      return id;
     } catch (err) {
       setMessage(`Error: ${err.message}`);
       setMessageType("error");
@@ -1033,8 +1090,9 @@ export default function BankReconciliation({ currentUser }) {
       setTimeout(() => setMessage(""), 4000);
       return;
     }
-    await handleSave(false);
-    if (reconciliationId) {
+    const savedId = await handleSave(false);
+    const rid = savedId || reconciliationId;
+    if (rid) {
       const { error } = await supabase
         .from("bank_reconciliations")
         .update({
@@ -1042,7 +1100,7 @@ export default function BankReconciliation({ currentUser }) {
           reconciled_at: new Date().toISOString(),
           reconciled_by: userFullName,
         })
-        .eq("id", reconciliationId);
+        .eq("id", rid);
       if (!error) {
         setIsReconciled(true);
         setReconciledAt(new Date().toISOString());
@@ -1179,80 +1237,132 @@ export default function BankReconciliation({ currentUser }) {
   const removeAdjRow = (idx) =>
     setAdjDraft((rows) => rows.filter((_, i) => i !== idx));
 
+  // ── Keyboard shortcuts (tugma sa hints ng action rail) ──
+  useEffect(() => {
+    const onKey = (e) => {
+      if (showTxnModal || showAdjModal) {
+        if (e.key === "Escape") {
+          setShowTxnModal(false);
+          setShowAdjModal(false);
+        }
+        return;
+      }
+      if (e.key === "F2") { e.preventDefault(); handleRecalculate(); }
+      else if (e.key === "F3") { e.preventDefault(); handleSave(true); }
+      else if (e.key === "F4") { e.preventDefault(); if (!isReconciled) openTxnModal(); }
+      else if (e.key === "F12") { e.preventDefault(); if (!isReconciled && isBalanced) handleOk(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   return (
     <div className="min-h-screen bg-gray-50">
-      {/* TOP BAR */}
-      <div className="sticky top-0 z-10 px-6 py-4 bg-white border-b border-gray-200 print:hidden">
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-3">
-            <div
-              className="flex items-center justify-center rounded-full w-9 h-9"
-              style={{ background: "#e8f5ec" }}
-            >
-              <FaMoneyCheckAlt size={14} style={{ color: GREEN }} />
-            </div>
+           {/* HEADER */}
+      <div className="px-6 pt-6 pb-4 print:hidden">
+        <div
+          className="relative overflow-hidden rounded-2xl"
+          style={{
+            background:
+              "linear-gradient(120deg, #14240a 0%, #2a4a0c 55%, #4d7c0f 130%)",
+          }}
+        >
+          <div className="absolute rounded-full -right-10 -top-16 w-64 h-64 opacity-[0.07] bg-white" />
+          <div className="absolute rounded-full right-40 -bottom-24 w-56 h-56 opacity-[0.05] bg-white" />
+
+          <div className="relative flex flex-wrap items-center justify-between gap-4 px-6 py-5">
             <div>
-              <h1 className="text-sm font-semibold text-gray-800">
+              <p className="text-[11px] font-semibold tracking-widest uppercase text-white/50">
+                Finance
+              </p>
+              <h1 className="mt-1 text-2xl font-semibold leading-tight text-white">
                 Bank Reconciliation
               </h1>
-              <p className="text-xs text-gray-400">
+              <p className="text-sm text-white/60 mt-0.5">
                 Daily reconciliation — one record per bank, per day
               </p>
             </div>
-          </div>
-        </div>
 
-        <div className="flex flex-wrap items-end gap-3">
-          <div>
-            <label className={labelCls}>Statement Date</label>
-            <input
-              type="date"
-              value={statementDate}
-              onChange={(e) => setStatementDate(e.target.value)}
-              disabled={isReconciled}
-              className={`${inputCls} w-40 disabled:opacity-50 disabled:cursor-not-allowed`}
-            />
-          </div>
-          <div>
-            <label className={labelCls}>Bank Name</label>
-            <select
-              value={bankName}
-              onChange={(e) => setBankName(e.target.value)}
-              disabled={isReconciled}
-              className={`${inputCls} disabled:opacity-50 disabled:cursor-not-allowed`}
-            >
-              <option value="BDO">BDO</option>
-              <option value="China Bank">China Bank</option>
-            </select>
-          </div>
-          <div>
-            <label className={labelCls}>Account No.</label>
-            <input
-              type="text"
-              value={accountNo}
-              onChange={(e) => setAccountNo(e.target.value)}
-              disabled={isReconciled}
-              className={`${inputCls} disabled:opacity-50 disabled:cursor-not-allowed`}
-            />
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="px-4 py-2 border rounded-xl bg-white/10 border-white/10 backdrop-blur">
+                <p className="text-[11px] font-medium text-white/60">
+                  Cash book balance
+                </p>
+                <p className="font-mono text-lg font-semibold text-white">
+                  ₱{fmt(cashBookBalance)}
+                </p>
+              </div>
+              <div className="px-4 py-2 border rounded-xl bg-white/10 border-white/10 backdrop-blur">
+                <p className="text-[11px] font-medium text-white/60">Status</p>
+                <p className="text-sm font-semibold text-white">
+                  {isReconciled
+                    ? "Reconciled"
+                    : isBalanced
+                      ? "Balanced"
+                      : `Off by ₱${fmt(Math.abs(reconciliationDiff))}`}
+                </p>
+              </div>
+            </div>
           </div>
         </div>
       </div>
 
-      {message && (
+      {/* Controls */}
+      <div className="px-6 pb-5 print:hidden">
+        <div className="p-4 bg-white border border-gray-200 rounded-xl">
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <label className={labelCls}>Statement Date</label>
+              <input
+                type="date"
+                value={statementDate}
+                onChange={(e) => setStatementDate(e.target.value)}
+                disabled={isReconciled}
+                className={`${inputCls} w-40 disabled:opacity-50 disabled:cursor-not-allowed`}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Bank Name</label>
+              <select
+                value={bankName}
+                onChange={(e) => setBankName(e.target.value)}
+                disabled={isReconciled}
+                className={`${inputCls} disabled:opacity-50 disabled:cursor-not-allowed`}
+              >
+                <option value="BDO">BDO</option>
+                <option value="China Bank">China Bank</option>
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Account No.</label>
+              <input
+                type="text"
+                value={accountNo}
+                onChange={(e) => setAccountNo(e.target.value)}
+                disabled={isReconciled}
+                className={`${inputCls} disabled:opacity-50 disabled:cursor-not-allowed`}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+           {message && (
         <div
-          className={`mx-6 mt-4 px-4 py-2.5 rounded-md text-sm flex items-center justify-between border-l-4 print:hidden
-          ${messageType === "success" ? "bg-green-50 border-green-500 text-green-700" : "bg-red-50 border-red-500 text-red-700"}`}
+          role="status"
+          className={`fixed bottom-6 right-6 z-50 flex items-center gap-3 max-w-sm px-4 py-3 text-sm bg-white border border-l-4 rounded-lg shadow-lg print:hidden
+          ${messageType === "success" ? "border-gray-200 border-l-green-500 text-green-700" : "border-gray-200 border-l-red-500 text-red-700"}`}
         >
-          {message}
-          <button onClick={() => setMessage("")}>
+          <span className="flex-1">{message}</span>
+          <button onClick={() => setMessage("")} className="text-gray-300 hover:text-gray-500">
             <FaTimes size={11} />
           </button>
         </div>
       )}
       {isReconciled && (
         <div
-          className="flex items-center justify-between px-5 py-3 mx-6 mt-5 mb-5 border rounded-lg"
-          style={{ borderColor: "#bfe3cb", background: "#e8f5ec" }}
+          className="flex items-center justify-between px-5 py-3 mx-6 mb-5 border rounded-lg"
+                    style={{ borderColor: "#bfe3cb", background: "#e8f5ec" }}
         >
           <div className="flex items-center gap-2">
             <FaCheckCircle size={13} style={{ color: GREEN }} />
@@ -1270,15 +1380,112 @@ export default function BankReconciliation({ currentUser }) {
         </div>
       )}
       {/* BODY */}
-      <div className="grid grid-cols-1 gap-5 p-6 lg:grid-cols-3">
-        <div className="space-y-5 lg:col-span-2">
-          {/* Client Payments — read-only trace-back, not a duplicate of the Transactions
-              modal table. Purpose: quick sanity-check of what's about to be counted
-              as Deposits, and a trace-back to which client/OR# each one came from,
-              WITHOUT re-showing the full editable table (that stays in the modal). */}
-          <div className="overflow-hidden bg-white border border-gray-200 rounded-lg">
-            <button
-              onClick={() => setPaymentsExpanded((v) => !v)}
+           <div className="grid grid-cols-1 gap-5 px-6 pb-6 lg:grid-cols-3">
+     <div className="space-y-5 lg:col-span-2">
+  {/* Pending Reconciliations — lahat ng bank + day na may deposited receipts
+      pero hindi pa reconciled. Click a row para i-load siya sa form. */}
+  <div className="overflow-hidden bg-white border border-gray-200 rounded-lg print:hidden">
+    <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-100">
+      <div className="flex items-center gap-3">
+        <div
+          className="flex items-center justify-center w-8 h-8 rounded-full shrink-0"
+          style={{
+            background: pendingDays.length ? "#fdecea" : "#e8f5ec",
+          }}
+        >
+          {pendingDays.length ? (
+            <FaExclamationTriangle size={12} style={{ color: RED }} />
+          ) : (
+            <FaCheckCircle size={12} style={{ color: GREEN }} />
+          )}
+        </div>
+        <div>
+          <p className="text-sm font-medium text-gray-800">
+            {pendingLoading
+              ? "Checking pending reconciliations..."
+              : pendingDays.length === 0
+                ? "Walang pending — lahat reconciled na"
+                : `${pendingDays.length} pending reconciliation${pendingDays.length > 1 ? "s" : ""}`}
+          </p>
+          {!pendingLoading && pendingDays.length > 0 && (
+            <p className="text-xs text-gray-400">
+              ₱{fmt(pendingDays.reduce((s, p) => s + p.total, 0))} total
+              deposited, hindi pa na-reconcile
+            </p>
+          )}
+        </div>
+      </div>
+      <button
+        onClick={fetchPendingDays}
+        disabled={pendingLoading}
+        title="Refresh pending list"
+        className="p-1.5 text-gray-400 transition hover:text-blue-500 disabled:opacity-50"
+      >
+        <FaSync size={11} className={pendingLoading ? "animate-spin" : ""} />
+      </button>
+    </div>
+
+    {pendingDays.length > 0 && (
+      <div className="overflow-y-auto max-h-64">
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 text-gray-500 bg-gray-50">
+            <tr>
+              <th className="px-4 py-2 font-medium text-left">Date</th>
+              <th className="px-4 py-2 font-medium text-left">Bank</th>
+              <th className="px-4 py-2 font-medium text-right">Receipts</th>
+              <th className="px-4 py-2 font-medium text-right">Amount</th>
+              <th className="w-20" />
+            </tr>
+          </thead>
+          <tbody>
+            {pendingDays.map((p) => {
+              const active =
+                p.bank === bankName && p.date === statementDate;
+              return (
+                <tr
+                  key={p.key}
+                  onClick={() => {
+                    setBankName(p.bank);
+                    setStatementDate(p.date);
+                  }}
+                  className={`border-t border-gray-50 cursor-pointer transition ${
+                    active ? "bg-green-50" : "hover:bg-gray-50"
+                  }`}
+                >
+                  <td className="px-4 py-2 font-mono text-gray-700">{p.date}</td>
+                  <td className="px-4 py-2 text-gray-700">{p.bank}</td>
+                  <td className="px-4 py-2 text-right text-gray-500">{p.count}</td>
+                  <td className="px-4 py-2 font-mono text-right text-gray-800">
+                    ₱{fmt(p.total)}
+                  </td>
+                  <td className="px-4 py-2 text-right">
+                    {active ? (
+                      <span
+                        className="text-[10px] font-semibold"
+                        style={{ color: GREEN }}
+                      >
+                        Viewing
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-medium text-blue-500">
+                        Reconcile →
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </div>
+
+  {/* Client Payments — read-only trace-back, not a duplicate of the Transactions
+      modal table. ... */}
+  <div className="overflow-hidden bg-white border border-gray-200 rounded-lg">
+    <button
+      onClick={() => setPaymentsExpanded((v) => !v)}
               disabled={clientPayments.length === 0}
               className="flex items-center justify-between w-full px-5 py-3.5 text-left transition hover:bg-gray-50 disabled:cursor-default disabled:hover:bg-white"
             >
@@ -1395,54 +1602,54 @@ export default function BankReconciliation({ currentUser }) {
             )}
           </div>
 
-          {/* Unified Reconciliation Panel — Cash Book + Bank Statement + Balance,
-              single bordered box matching the classic accounting-software layout. */}
-          <div className="overflow-hidden bg-white border border-gray-200 rounded-lg">
-            {/* Cash Book section */}
+                   {/* Unified Reconciliation Panel */}
+          <div className="overflow-hidden bg-white border border-gray-200 rounded-xl">
+            {/* 1 — Cash Book */}
             <div className="px-5 py-4">
-              <p className="mb-3 text-xs font-semibold tracking-wider text-gray-400 uppercase">
-                Cash Book
-              </p>
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-4">
-                  <span className={labelCls}>
-                    Cash book balance brought forward
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className="flex items-center justify-center w-6 h-6 text-xs font-semibold text-white rounded-full"
+                    style={{ background: GREEN }}
+                  >
+                    1
                   </span>
+                  <h3 className="text-sm font-semibold text-gray-800">Cash Book</h3>
+                </div>
+                <span className="hidden text-[11px] text-gray-400 sm:block">
+                  Brought forward + Receipts − Payments
+                </span>
+              </div>
+
+              <div className="space-y-3">
+                <Line label="Cash book balance brought forward" hint="Carried from the previous reconciliation">
                   <FormattedNumberInput
                     value={beginningBalance}
                     onChange={setBeginningBalance}
                     onBlurCommit={() => setBeginningBalance(0)}
-                    className="w-40 px-3 py-2 font-mono text-sm text-right border border-gray-200 rounded-md focus:outline-none focus:border-blue-400"
+                    disabled={isReconciled}
+                    className={numInputCls}
                   />
-                </div>
-
-                <div className="flex items-center justify-between gap-4">
-                  <span className={labelCls}>Total receipts</span>
-                  <div className={`w-40 ${readOnlyCls}`}>
+                </Line>
+                <Line sign="+" label="Total receipts" hint="Auto from Record Payment (deposited)">
+                  <div className={`w-44 ${readOnlyCls}`}>
                     {receiptsLoading ? "..." : fmt(totalReceipts)}
                   </div>
-                </div>
-                <div className="flex items-center justify-between gap-4">
-                  <span className={labelCls}>Total Payments</span>
+                </Line>
+                <Line sign="−" label="Total payments">
                   <FormattedNumberInput
                     value={totalPaymentsManual}
                     onChange={setTotalPaymentsManual}
                     onBlurCommit={() => setTotalPaymentsManual(0)}
                     disabled={isReconciled}
-                    className="w-40 px-3 py-2 font-mono text-sm text-right border border-gray-200 rounded-md focus:outline-none focus:border-blue-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className={numInputCls}
                   />
-                </div>
-                <div className="flex items-center justify-between gap-4 pt-2.5 border-t border-gray-100">
-                  <span className="text-sm font-semibold text-gray-800">
-                    Cash Book Balance
-                  </span>
+                </Line>
+                <div className="flex items-center justify-between gap-4 pt-3 border-t border-gray-100">
+                  <span className="text-sm font-semibold text-gray-800">Cash Book Balance</span>
                   <div
-                    className="w-40 px-3 py-2 font-mono text-sm font-bold text-right border rounded-md"
-                    style={{
-                      borderColor: GREEN,
-                      color: GREEN,
-                      background: "#e8f5ec",
-                    }}
+                    className="px-3 py-2 font-mono text-sm font-bold text-right border rounded-md w-44"
+                    style={{ borderColor: GREEN, color: GREEN, background: "#e8f5ec" }}
                   >
                     {fmt(cashBookBalance)}
                   </div>
@@ -1452,74 +1659,74 @@ export default function BankReconciliation({ currentUser }) {
 
             <div className="border-t border-gray-100" />
 
-            {/* Bank Statement section */}
+            {/* 2 — Bank Statement */}
             <div className="px-5 py-4">
-              <p className="mb-3 text-xs font-semibold tracking-wider text-gray-400 uppercase">
-                Bank Statement
-              </p>
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-4">
-                  <span className={labelCls}>Balance from bank statement</span>
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className="flex items-center justify-center w-6 h-6 text-xs font-semibold text-white rounded-full"
+                    style={{ background: GREEN }}
+                  >
+                    2
+                  </span>
+                  <h3 className="text-sm font-semibold text-gray-800">Bank Statement</h3>
+                </div>
+                <span className="hidden text-[11px] text-gray-400 sm:block">
+                  Statement − Cheques + Deposits ± Adjustments
+                </span>
+              </div>
+
+              <div className="space-y-3">
+                <Line label="Balance from bank statement">
                   <FormattedNumberInput
                     value={bankStatementBalance}
                     onChange={setBankStatementBalance}
                     onBlurCommit={() => setBankStatementBalance(0)}
-                    className="w-40 px-3 py-2 font-mono text-sm text-right border border-gray-200 rounded-md focus:outline-none focus:border-blue-400"
+                    disabled={isReconciled}
+                    className={numInputCls}
                   />
-                </div>
-
-                <div className="flex items-center justify-between gap-4">
-                  <span className={labelCls}>Total unpresented cheques</span>
+                </Line>
+                <Line sign="−" label="Total unpresented cheques">
                   <FormattedNumberInput
                     value={totalUnpresentedCheques}
                     onChange={setTotalUnpresentedCheques}
                     onBlurCommit={() => setTotalUnpresentedCheques(0)}
                     disabled={isReconciled}
-                    className="w-40 px-3 py-2 font-mono text-sm text-right border border-gray-200 rounded-md focus:outline-none focus:border-blue-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className={numInputCls}
                   />
-                </div>
-                <div className="flex items-center justify-between gap-4">
-                  <span className={labelCls}>Total outstanding deposits</span>
+                </Line>
+                <Line sign="+" label="Total outstanding deposits">
                   <FormattedNumberInput
                     value={totalOutstandingDeposits}
                     onChange={setTotalOutstandingDeposits}
                     onBlurCommit={() => setTotalOutstandingDeposits(0)}
                     disabled={isReconciled}
-                    className="w-40 px-3 py-2 font-mono text-sm text-right border border-gray-200 rounded-md focus:outline-none focus:border-blue-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className={numInputCls}
                   />
-                </div>
-                <div className="flex items-center justify-between gap-4">
-                  <span className={labelCls}>
-                    Total deposits banked not posted
-                  </span>
+                </Line>
+                <Line sign="+" label="Total deposits banked not posted">
                   <FormattedNumberInput
                     value={totalDepositsNotPosted}
                     onChange={setTotalDepositsNotPosted}
                     onBlurCommit={() => setTotalDepositsNotPosted(0)}
-                    className="w-40 px-3 py-2 font-mono text-sm text-right border border-gray-200 rounded-md focus:outline-none focus:border-blue-400"
+                    disabled={isReconciled}
+                    className={numInputCls}
                   />
-                </div>
-                <div className="flex items-center justify-between gap-4">
-                  <span className={labelCls}>Adjustments</span>
+                </Line>
+                <Line sign="±" label="Adjustments" hint="Use a negative number to deduct">
                   <FormattedNumberInput
                     value={adjustmentsManual}
                     onChange={setAdjustmentsManual}
                     onBlurCommit={() => setAdjustmentsManual(0)}
                     disabled={isReconciled}
-                    className="w-40 px-3 py-2 font-mono text-sm text-right border border-gray-200 rounded-md focus:outline-none focus:border-blue-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className={numInputCls}
                   />
-                </div>
-                <div className="flex items-center justify-between gap-4 pt-2.5 border-t border-gray-100">
-                  <span className="text-sm font-semibold text-gray-800">
-                    Total
-                  </span>
+                </Line>
+                <div className="flex items-center justify-between gap-4 pt-3 border-t border-gray-100">
+                  <span className="text-sm font-semibold text-gray-800">Adjusted Bank Total</span>
                   <div
-                    className="w-40 px-3 py-2 font-mono text-sm font-bold text-right border rounded-md"
-                    style={{
-                      borderColor: GREEN,
-                      color: GREEN,
-                      background: "#e8f5ec",
-                    }}
+                    className="px-3 py-2 font-mono text-sm font-bold text-right border rounded-md w-44"
+                    style={{ borderColor: GREEN, color: GREEN, background: "#e8f5ec" }}
                   >
                     {fmt(adjustedBankTotal)}
                   </div>
@@ -1527,7 +1734,7 @@ export default function BankReconciliation({ currentUser }) {
               </div>
             </div>
 
-            {/* Reconciliation Balance / Error — bottom of the same panel */}
+            {/* Balance / Error */}
             <div
               className="flex items-center justify-between px-5 py-4 border-t-2"
               style={{
@@ -1545,9 +1752,7 @@ export default function BankReconciliation({ currentUser }) {
                   className="text-sm font-bold tracking-wide uppercase"
                   style={{ color: isBalanced ? GREEN : RED }}
                 >
-                  {isBalanced
-                    ? "Reconciliation Balanced"
-                    : "Reconciliation Balance Error"}
+                  {isBalanced ? "Reconciliation Balanced" : "Reconciliation Balance Error"}
                 </span>
               </div>
               <span
@@ -1559,25 +1764,53 @@ export default function BankReconciliation({ currentUser }) {
             </div>
           </div>
 
-          <div>
+                  <div className="p-4 bg-white border border-gray-200 rounded-xl">
             <label className={labelCls}>Notes</label>
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              rows={2}
-              className={`${inputCls} resize-none`}
+              disabled={isReconciled}
+              rows={3}
+              className={`${inputCls} resize-none disabled:bg-gray-50 disabled:text-gray-400`}
               placeholder="Optional notes for this reconciliation..."
             />
           </div>
         </div>
 
-        {/* RIGHT — action rail */}
-        <div className="space-y-2.5 lg:col-span-1">
+               {/* RIGHT — action rail */}
+        <div className="space-y-2.5 lg:col-span-1 lg:sticky lg:top-6 lg:self-start print:hidden">
+          {/* Live summary */}
+          <div className="p-4 mb-1 bg-white border border-gray-200 rounded-xl">
+            <p className="mb-3 text-[11px] font-semibold tracking-wider text-gray-400 uppercase">
+              Summary
+            </p>
+            <dl className="space-y-2 text-sm">
+              <div className="flex justify-between">
+                <dt className="text-gray-500">Cash book</dt>
+                <dd className="font-mono text-gray-800">₱{fmt(cashBookBalance)}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-gray-500">Adjusted bank</dt>
+                <dd className="font-mono text-gray-800">₱{fmt(adjustedBankTotal)}</dd>
+              </div>
+              <div className="flex justify-between pt-2 border-t border-gray-100">
+                <dt className="font-medium text-gray-700">Difference</dt>
+                <dd
+                  className="font-mono font-semibold"
+                  style={{ color: isBalanced ? GREEN : RED }}
+                >
+                  ₱{fmt(Math.abs(reconciliationDiff))}
+                </dd>
+              </div>
+            </dl>
+          </div>
+
           <RailButton
-            icon={<FaTimes size={13} />}
-            label="Cancel"
-            hint="Esc"
-            onClick={() => window.history.back()}
+            icon={<FaSlidersH size={13} />}
+            label="Transactions"
+            hint="F4"
+            onClick={openTxnModal}
+            disabled={isReconciled}
           />
           <RailButton
             icon={<FaSync size={13} />}
@@ -1595,20 +1828,23 @@ export default function BankReconciliation({ currentUser }) {
             primary
           />
           <RailButton
-            icon={<FaSlidersH size={13} />}
-            label="Transactions"
-            hint="F4"
-            onClick={openTxnModal}
-            disabled={isReconciled}
-          />
-
-          <RailButton
             icon={<FaCheckCircle size={13} />}
-            label="OK"
+            label="OK — Mark as Reconciled"
             hint="F12"
             onClick={handleOk}
-            disabled={saving || isReconciled}
+            disabled={saving || isReconciled || !isBalanced}
             primary
+          />
+          {!isBalanced && !isReconciled && (
+            <p className="px-1 text-xs text-red-500">
+              Difference must be ₱0.00 before this can be marked as reconciled.
+            </p>
+          )}
+          <RailButton
+            icon={<FaTimes size={13} />}
+            label="Cancel"
+            hint=""
+            onClick={() => window.history.back()}
           />
         </div>
       </div>
@@ -1683,5 +1919,31 @@ function RailButton({ icon, label, hint, onClick, disabled, primary }) {
         {hint}
       </span>
     </button>
+  );
+}
+// ── Reconciliation line: sign badge + label + input ──
+function Line({ sign, label, hint, children }) {
+  const style =
+    sign === "+"
+      ? { background: "#e8f5ec", color: GREEN }
+      : sign === "−"
+        ? { background: "#fdecea", color: RED }
+        : { background: "#f3f4f6", color: "#6b7280" };
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <div className="flex items-center min-w-0 gap-2.5">
+        <span
+          className="flex items-center justify-center w-5 h-5 text-[11px] font-bold rounded shrink-0"
+          style={style}
+        >
+          {sign || "•"}
+        </span>
+        <div className="min-w-0">
+          <p className="text-sm text-gray-700">{label}</p>
+          {hint && <p className="text-[11px] text-gray-400">{hint}</p>}
+        </div>
+      </div>
+      {children}
+    </div>
   );
 }

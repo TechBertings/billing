@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { supabase } from "../../lib/supabaseClient";
 import { FaSync, FaDownload, FaSearch, FaTimes } from "react-icons/fa";
+import PageHeader, { HeaderButton } from "../../components/page_header";
+import { Sk } from "../../components/skeleton";
 
 const GREEN = "#1a5c2e";
 
@@ -255,57 +257,32 @@ export default function OperatingExpensesReport() {
   return (
     <div className="min-h-screen bg-gray-50">
       {/* TOP BAR */}
-      <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-3.5 bg-white border-b border-gray-200">
-        <h1 className="text-base font-semibold text-gray-800">Operating Expenses Report</h1>
-        <div className="flex items-center gap-2">
-          <div className="flex overflow-hidden border border-gray-200 rounded-md">
-            {["month", "year", "all"].map((v) => (
-              <button
-                key={v}
-                onClick={() => setView(v)}
-                className={`px-3 py-2 text-sm font-medium capitalize transition ${
-                  view === v ? "text-white" : "text-gray-600 bg-white hover:bg-gray-50"
-                }`}
-                style={view === v ? { background: GREEN } : undefined}
-              >
-                {v}
-              </button>
-            ))}
-          </div>
-          {view === "all" ? null : view === "month" ? (
-            <input
-              type="month"
-              value={month}
-              onChange={(e) => setMonth(e.target.value)}
-              className={inputCls}
-            />
-          ) : (
-            <select value={year} onChange={(e) => setYear(e.target.value)} className={inputCls}>
-              {yearOptions.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
-          )}
-          <button
-            onClick={load}
-            disabled={loading}
-            className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-gray-600 border border-gray-200 rounded-md hover:bg-gray-50 disabled:opacity-50"
-          >
-            <FaSync size={11} className={loading ? "animate-spin" : ""} />
-            Refresh
-          </button>
-          <button
-            onClick={exportCSV}
-            disabled={rows.length === 0}
-            className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white rounded-md disabled:opacity-50"
-            style={{ background: GREEN }}
-          >
-            <FaDownload size={11} /> Export CSV
-          </button>
-        </div>
-      </div>
+   <PageHeader
+  eyebrow="Reports"
+  title="Operating Expenses Report"
+  subtitle="Operating expense fund requests per slip and account."
+  loading={loading}
+  stats={[
+    { label: `${periodLabel} operating expenses`, value: `₱${fmt(totals.total)}` },
+    { label: "Slips", value: rows.length },
+  ]}
+>
+  <HeaderButton
+    icon={<FaSync size={12} className={loading ? "animate-spin" : ""} />}
+    onClick={load}
+    disabled={loading}
+  >
+    Refresh
+  </HeaderButton>
+  <HeaderButton
+    variant="solid"
+    icon={<FaDownload size={12} />}
+    onClick={exportCSV}
+    disabled={loading || rows.length === 0}
+  >
+    Export CSV
+  </HeaderButton>
+</PageHeader>
 
       <div className="px-6 py-6 space-y-5">
         {error && (
@@ -314,9 +291,41 @@ export default function OperatingExpensesReport() {
           </div>
         )}
 
-        {/* FILTERS */}
-        <div className="flex flex-wrap items-center gap-3 p-4 bg-white border border-gray-200 rounded-lg">
-          <div className="relative w-72">
+{/* FILTERS */}
+<div className="flex flex-wrap items-center gap-3 p-4 bg-white border border-gray-200 rounded-lg">
+  <div className="flex overflow-hidden border border-gray-200 rounded-md">
+    {["month", "year", "all"].map((v) => (
+      <button
+        key={v}
+        onClick={() => setView(v)}
+        className={`px-3 py-2 text-sm font-medium capitalize transition ${
+          view === v ? "text-white" : "text-gray-600 bg-white hover:bg-gray-50"
+        }`}
+        style={view === v ? { background: GREEN } : undefined}
+      >
+        {v}
+      </button>
+    ))}
+  </div>
+
+  {view === "all" ? null : view === "month" ? (
+    <input
+      type="month"
+      value={month}
+      onChange={(e) => setMonth(e.target.value)}
+      className={inputCls}
+    />
+  ) : (
+    <select value={year} onChange={(e) => setYear(e.target.value)} className={inputCls}>
+      {yearOptions.map((y) => (
+        <option key={y} value={y}>
+          {y}
+        </option>
+      ))}
+    </select>
+  )}
+
+  <div className="relative w-72">
             <FaSearch
               className="absolute text-gray-300 -translate-y-1/2 left-3 top-1/2"
               size={12}
@@ -372,13 +381,18 @@ export default function OperatingExpensesReport() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
-                {loading && (
-                  <tr>
-                    <td colSpan={7} className="py-10 text-center text-gray-400">
-                      Loading...
-                    </td>
-                  </tr>
-                )}
+            {loading &&
+  Array.from({ length: 6 }, (_, i) => (
+    <tr key={i}>
+      <td className="px-4 py-3"><Sk className="w-20 h-3" /></td>
+      <td className="px-3 py-3"><Sk className="w-24 h-3" /></td>
+      <td className="px-3 py-3"><Sk className="h-3 w-36" /></td>
+      <td className="px-3 py-3"><Sk className="h-3 w-56" /></td>
+      <td className="px-3 py-3"><Sk className="h-3 w-32" /></td>
+      <td className="px-3 py-3"><Sk className="w-16 h-5 rounded-full" /></td>
+      <td className="px-4 py-3"><Sk className="w-20 h-3 ml-auto" /></td>
+    </tr>
+  ))}
                 {!loading && rows.length === 0 && (
                   <tr>
                     <td colSpan={7} className="py-10 text-center text-gray-400">

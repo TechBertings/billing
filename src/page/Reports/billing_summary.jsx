@@ -12,6 +12,10 @@ import {
   FaFilePdf,
 } from "react-icons/fa";
 import { exportTablePDF } from "../../utils/report_pdf";
+import PageHeader, { HeaderButton } from "../../components/page_header";
+import { Sk, SkeletonRows } from "../../components/skeleton";
+
+// ── helpers ──
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 function fmt(n) {
@@ -488,49 +492,33 @@ export default function BillingSummary() {
 
   return (
     <div className="min-h-screen bg-gray-50 print:bg-white print:min-h-0">
-      {/* TOP BAR */}
-      <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-3.5 bg-white border-b border-gray-200 print:hidden">
-        <div>
-          <h1 className="text-base font-semibold text-gray-800">
-            Billing Summary
-          </h1>
-          <p className="text-xs text-gray-400 mt-0.5">
-            Click a period to see clients, then a client to see their SOAs
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <button
-            onClick={load}
-            disabled={loading}
-            className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-gray-600 transition border border-gray-200 rounded-md hover:bg-gray-50 disabled:opacity-50"
-          >
-            <FaSync size={11} className={loading ? "animate-spin" : ""} />
-            Refresh
-          </button>
-          <button
-            onClick={exportExcel}
-            disabled={exportDisabled}
-            className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-white transition rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40"
-          >
-            <FaFileExcel size={11} /> Excel
-          </button>
-          <button
-            onClick={exportPDF}
-            disabled={exportDisabled || pdfBusy}
-            className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-white transition bg-red-600 rounded-md hover:bg-red-700 disabled:opacity-40"
-          >
-            <FaFilePdf size={11} /> {pdfBusy ? "Generating..." : "PDF"}
-          </button>
-          <button
-            onClick={() => window.print()}
-            disabled={exportDisabled}
-            className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-white transition rounded-md disabled:opacity-40"
-            style={{ background: GREEN }}
-          >
-            <FaPrint size={11} /> Print
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Reports"
+        title="Billing Summary"
+        subtitle="Click a period to see clients, then a client to see their SOAs."
+        loading={loading}
+        stats={[
+          { label: "Total paid", value: `₱${fmt(totals.paid)}` },
+          { label: "Outstanding", value: `₱${fmt(totals.balance)}` },
+        ]}
+      >
+        <HeaderButton
+          icon={<FaSync size={12} className={loading ? "animate-spin" : ""} />}
+          onClick={load}
+          disabled={loading}
+        >
+          Refresh
+        </HeaderButton>
+        <HeaderButton icon={<FaFileExcel size={12} />} onClick={exportExcel} disabled={exportDisabled}>
+          Excel
+        </HeaderButton>
+        <HeaderButton icon={<FaFilePdf size={12} />} onClick={exportPDF} disabled={exportDisabled || pdfBusy}>
+          {pdfBusy ? "Generating..." : "PDF"}
+        </HeaderButton>
+        <HeaderButton variant="solid" icon={<FaPrint size={12} />} onClick={() => window.print()} disabled={exportDisabled}>
+          Print
+        </HeaderButton>
+      </PageHeader>
 
       {/* SCREEN CONTENT */}
       <div className="px-6 py-6 space-y-5 print:hidden">
@@ -680,20 +668,24 @@ export default function BillingSummary() {
               key={label}
               className="p-5 bg-white border border-gray-200 rounded-lg"
             >
-              <p className="text-xs font-medium text-gray-400">{label}</p>
-              <p
-                className="mt-1 font-mono text-xl font-bold"
-                style={{
-                  color:
-                    label === "Outstanding balance"
-                      ? RED
-                      : label === "Total paid"
-                        ? GREEN
-                        : "#1f2937",
-                }}
-              >
-                {money ? `₱${fmt(value)}` : value}
-              </p>
+                          <p className="text-xs font-medium text-gray-400">{label}</p>
+              {loading ? (
+                <Sk className="w-28 h-7 mt-1" />
+              ) : (
+                <p
+                  className="mt-1 font-mono text-xl font-bold"
+                  style={{
+                    color:
+                      label === "Outstanding balance"
+                        ? RED
+                        : label === "Total paid"
+                          ? GREEN
+                          : "#1f2937",
+                  }}
+                >
+                  {money ? `₱${fmt(value)}` : value}
+                </p>
+              )}
             </div>
           ))}
         </div>
@@ -715,12 +707,8 @@ export default function BillingSummary() {
                 </tr>
               </thead>
               <tbody>
-                {loading && (
-                  <tr>
-                    <td colSpan={6} className="py-10 text-center text-gray-400">
-                      Loading...
-                    </td>
-                  </tr>
+                           {loading && (
+                  <SkeletonRows widths={["w-40", "w-8", "w-20", "w-20", "w-20", "w-20"]} />
                 )}
                 {!loading && periods.length === 0 && (
                   <tr>

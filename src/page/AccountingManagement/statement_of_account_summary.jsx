@@ -354,9 +354,80 @@ const paymentRows = (receipts || []).map((r) => ({
   };
 
   return (
-    <div className="min-h-screen bg-gray-50">
+       <div className="min-h-screen bg-gray-50">
+      {/* HEADER */}
+      <div className="px-6 pt-6 pb-4 print:hidden">
+        <div
+          className="relative overflow-hidden rounded-2xl"
+          style={{
+            background:
+              "linear-gradient(120deg, #14240a 0%, #2a4a0c 55%, #4d7c0f 130%)",
+          }}
+        >
+          <div className="absolute rounded-full -right-10 -top-16 w-64 h-64 opacity-[0.07] bg-white" />
+          <div className="absolute rounded-full right-40 -bottom-24 w-56 h-56 opacity-[0.05] bg-white" />
+
+          <div className="relative flex flex-wrap items-center justify-between gap-4 px-6 py-5">
+            <div>
+              <p className="text-[11px] font-semibold tracking-widest uppercase text-white/50">
+                Reports
+              </p>
+              <h1 className="mt-1 text-2xl font-semibold leading-tight text-white">
+                Statement of Account Summary
+              </h1>
+              <p className="text-sm text-white/60 mt-0.5">
+                {selectedClient
+                  ? getClientPrimaryName(selectedClient)
+                  : "Select a client to generate their statement."}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              {selectedClient && (
+                <>
+                  <div className="px-4 py-2 border rounded-xl bg-white/10 border-white/10 backdrop-blur">
+                    <p className="text-[11px] font-medium text-white/60">
+                      Total balance due
+                    </p>
+                    <p className="font-mono text-lg font-semibold text-white">
+                      {loading ? "—" : `₱${fmt(totalBalanceDue)}`}
+                    </p>
+                  </div>
+                  <div className="px-4 py-2 border rounded-xl bg-white/10 border-white/10 backdrop-blur">
+                    <p className="text-[11px] font-medium text-white/60">
+                      Period
+                    </p>
+                    <p className="text-sm font-semibold text-white">
+                      {fmtLongDate(startDate)} – {fmtLongDate(endDate)}
+                    </p>
+                  </div>
+                </>
+              )}
+
+              <button
+                onClick={() => window.print()}
+                disabled={!selectedClient}
+                className="flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white transition border rounded-md bg-white/10 border-white/20 hover:bg-white/20 disabled:opacity-50"
+              >
+                <FaPrint size={11} /> Print
+              </button>
+              <button
+                onClick={handleExportPdf}
+                disabled={!selectedClient || exporting}
+                className="flex items-center gap-2 px-4 py-2.5 text-sm font-semibold transition bg-white rounded-md hover:bg-gray-100 disabled:opacity-50"
+                style={{ color: "#14240a" }}
+              >
+                <FaFilePdf size={11} />
+                {exporting ? "Exporting..." : "Export PDF"}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* Controls — hidden on print */}
-      <div className="sticky top-0 z-10 px-6 py-4 bg-white border-b border-gray-200 print:hidden">
+      <div className="px-6 pb-4 print:hidden">
+        <div className="p-4 bg-white border border-gray-200 rounded-xl">
         <div className="flex flex-wrap items-end gap-3">
           <div className="relative flex-1 min-w-[240px]" ref={clientRef}>
             <label className={labelCls}>Client</label>
@@ -457,29 +528,7 @@ const paymentRows = (receipts || []).map((r) => ({
               </select>
             </div>
           </div>
-
-          <button
-            onClick={() => window.print()}
-            disabled={!selectedClient}
-            className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white transition rounded-md disabled:opacity-50"
-            style={{ background: GREEN }}
-          >
-            <FaPrint size={11} /> Print
-          </button>
-
-          <button
-            onClick={handleExportPdf}
-            disabled={!selectedClient || exporting}
-            className="flex items-center gap-2 px-4 py-2 text-sm font-medium transition border rounded-md disabled:opacity-50"
-            style={{ borderColor: GREEN, color: GREEN, background: "#fff" }}
-          >
-            {exporting ? (
-              <span className="w-3 h-3 border-2 rounded-full border-t-transparent animate-spin" style={{ borderColor: GREEN, borderTopColor: "transparent" }} />
-            ) : (
-              <FaFilePdf size={11} />
-            )}
-            {exporting ? "Exporting..." : "Export PDF"}
-          </button>
+        </div>
         </div>
       </div>
 
@@ -489,21 +538,22 @@ const paymentRows = (receipts || []).map((r) => ({
           <p className="text-sm">Select a client to generate their Statement of Account Summary.</p>
         </div>
       ) : (
-        <div className="p-6">
+            <div className="px-6 pb-6">
           {loading ? (
             <div className="flex justify-center py-16">
               <div className="w-5 h-5 border-2 border-blue-500 rounded-full border-t-transparent animate-spin" />
             </div>
           ) : (
-            <div
+                 <div
               ref={printAreaRef}
-              className="print-area mx-auto bg-white text-[11px]"
-              style={{ maxWidth: 900, fontFamily: "Arial, Helvetica Neue, sans-serif" }}
+              className="print-area w-full bg-white text-[11px] border border-gray-200 rounded-xl overflow-hidden print:border-0 print:rounded-none"
+              style={{ fontFamily: "Arial, Helvetica Neue, sans-serif" }}
             >
               {/* ── HEADER ── */}
-              <div className="flex items-start justify-between gap-6 p-5 soa-header" style={{ borderBottom: `3px solid ${GREEN}` }}>
-                <div className="flex items-start gap-3">
-                  <img
+           <div className="flex items-stretch justify-between gap-6 p-5 soa-header" style={{ borderBottom: `3px solid ${GREEN}` }}>
+  <div className="flex flex-col justify-between flex-1 min-w-0">
+  <div className="flex items-start gap-3">
+    <img
                     src="https://pxzaexutvuatdexgkavk.supabase.co/storage/v1/object/public/assets/fortiserv_logo.png"
                     style={{ width: 60, height: 60, borderRadius: 8, objectFit: "contain", flexShrink: 0 }}
                   />
@@ -521,12 +571,31 @@ const paymentRows = (receipts || []).map((r) => ({
                       <p>📍 Unit 32-A 3rd Floor M. Arce St. Heroes Del 96 Barangay 74</p>
                       <p style={{ color: "#888" }}>1400 City of Caloocan NCR Third District Philippines</p>
                       <p>📞 (02) 8995-0486 &nbsp;&nbsp; 📱 0917-315-9779</p>
-                      <p>✉ collectionfbmec@gmail.com &nbsp;&nbsp; ⊕ fortiservbmec@gmail.com</p>
-                    </div>
-                  </div>
-                </div>
+                     <p>✉ collectionfbmec@gmail.com &nbsp;&nbsp; ⊕ fortiservbmec@gmail.com</p>
+        </div>
+      </div>
+    </div>
 
-                <div className="text-right shrink-0">
+    {/* Client block (moved from right side) */}
+    <table style={{ borderCollapse: "collapse", fontSize: 10, marginTop: 14 }}>
+      <tbody>
+        {[
+          ["Customer ID", selectedClient.client_id],
+          ["Client", getClientPrimaryName(selectedClient)],
+          ["Address", clientAddress || "—"],
+        ].map(([k, v]) => (
+          <tr key={k}>
+            <td style={{ padding: "3px 8px 3px 0", color: "#666", fontWeight: 600, whiteSpace: "nowrap", verticalAlign: "top" }}>
+              {k}
+            </td>
+            <td style={{ padding: "3px 0", color: "#222" }}>: {v}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+
+    <div className="text-right shrink-0">
                   <div style={{ color: GREEN, fontWeight: 900, fontSize: 20, letterSpacing: 2, marginBottom: 10 }}>
                     STATEMENT OF ACCOUNT SUMMARY
                   </div>
@@ -535,12 +604,9 @@ const paymentRows = (receipts || []).map((r) => ({
                     style={{ borderCollapse: "collapse", fontSize: 10, minWidth: 260 }}
                   >
                     <tbody>
-                      {[
-                        ["Date", fmtLongDate(endDate)],
-                        ["Customer ID", selectedClient.client_id],
-                        ["Client", getClientPrimaryName(selectedClient)],
-                        ["Address", clientAddress || "—"],
-                      ].map(([k, v]) => (
+                  {[
+  ["Date", fmtLongDate(endDate)],
+].map(([k, v]) => (
                         <tr key={k}>
                           <td style={{ padding: "3px 8px 3px 0", color: "#666", fontWeight: 600, whiteSpace: "nowrap" }}>
                             {k}
