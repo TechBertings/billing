@@ -75,6 +75,18 @@ const typeIcons = {
 };
 const getIcon = (type) => typeIcons[type] || FaBell;
 
+const typeTones = {
+  billing_pending_approval: "bg-amber-50 text-amber-600",
+  billing_submitted: "bg-sky-50 text-sky-600",
+  billing_approved: "bg-[#f1f6e7] text-[#4d7c0f]",
+  billing_draft: "bg-slate-100 text-slate-500",
+  task_assigned: "bg-sky-50 text-sky-600",
+  task_for_review: "bg-amber-50 text-amber-600",
+  task_approved: "bg-[#f1f6e7] text-[#4d7c0f]",
+  task_returned: "bg-red-50 text-red-600",
+};
+const getTone = (type) => typeTones[type] || "bg-slate-100 text-slate-600";
+
 const pill = {
   light: "bg-white text-gray-600 border border-gray-300",
   mid: "bg-gray-200 text-gray-800 border border-gray-200",
@@ -90,16 +102,16 @@ const billingStatus = {
 };
 
 const taskStatus = {
-  pending: { label: "Pending", cls: pill.light },
-  in_progress: { label: "In Progress", cls: pill.mid },
-  for_review: { label: "For Review", cls: pill.dark },
-  done: { label: "Done", cls: pill.black },
+  pending: { label: "Pending", cls: "bg-slate-100 text-slate-600 border border-slate-200" },
+  in_progress: { label: "In Progress", cls: "bg-sky-50 text-sky-700 border border-sky-200" },
+  for_review: { label: "For Review", cls: "bg-amber-50 text-amber-700 border border-amber-200" },
+  done: { label: "Done", cls: "bg-[#f1f6e7] text-[#4d7c0f] border border-[#d9e8bd]" },
 };
 
 const taskPriority = {
-  low: { label: "Low", cls: "bg-gray-100 text-gray-500 border border-gray-200" },
-  normal: { label: "Normal", cls: pill.light },
-  high: { label: "High", cls: pill.black },
+  low: { label: "Low priority", cls: "bg-slate-100 text-slate-500 border border-slate-200" },
+  normal: { label: "Normal priority", cls: "bg-white text-slate-600 border border-slate-300" },
+  high: { label: "High priority", cls: "bg-red-50 text-red-600 border border-red-200" },
 };
 
 const taskTypeLabels = {
@@ -162,6 +174,17 @@ const Header = ({ toggleSidebar, sidebarOpen, user, onLogout, onNotificationClic
   const [notifications, setNotifications] = useState([]);
   const [ringing, setRinging] = useState(false);
   const [toast, setToast] = useState(null);
+    const [photos, setPhotos] = useState({});
+
+  useEffect(() => {
+    supabase
+      .from("users")
+      .select("id, image_url")
+      .then(({ data, error }) => {
+        if (error) return console.error("load photos:", error);
+        setPhotos(Object.fromEntries((data || []).map((u) => [String(u.id), u.image_url])));
+      });
+  }, []);
 
   // Detail modal
   const [detailNotif, setDetailNotif] = useState(null);
@@ -235,7 +258,15 @@ const Header = ({ toggleSidebar, sidebarOpen, user, onLogout, onNotificationClic
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const displayName = user?.full_name || user?.fullName || "User";
-  const unreadCount = notifications.filter((n) => !n.read).length;
+    const unreadCount = notifications.filter((n) => !n.read).length;
+
+  const [notifTab, setNotifTab] = useState("all");
+  const shown = notifTab === "unread" ? notifications.filter((n) => !n.read) : notifications;
+  const isToday = (n) => new Date(n.created_at).toDateString() === new Date().toDateString();
+  const groups = [
+    { label: "Today", items: shown.filter(isToday) },
+    { label: "Earlier", items: shown.filter((n) => !isToday(n)) },
+  ].filter((g) => g.items.length);
 
   const loadNotifications = useCallback(async () => {
     if (!user?.id) return;
@@ -446,27 +477,55 @@ const Header = ({ toggleSidebar, sidebarOpen, user, onLogout, onNotificationClic
           </div>
         )}
 
-        <div>
-          <p className="mb-1 text-xs text-gray-400">Description</p>
-          <p className="text-sm text-gray-700 whitespace-pre-wrap">
-            {t.description || <span className="text-gray-400">No description.</span>}
-          </p>
+              <div
+          className={`flex items-center justify-between px-4 py-3 border rounded-xl ${
+            overdue ? "bg-red-50 border-red-200" : "bg-[#f1f6e7] border-[#d9e8bd]"
+          }`}
+        >
+          <div>
+            <p className="text-[11px] font-semibold tracking-wide uppercase text-slate-500">Due date</p>
+            <p className="text-base font-semibold text-slate-900">{fmtDate(t.due_date)}</p>
+            <p className="text-[11px] text-slate-500">Started {fmtDate(t.start_date)}</p>
+          </div>
+          {t.status !== "done" && d !== null && (
+            <span
+              className={`px-3 py-1 text-xs font-bold bg-white rounded-full ${
+                overdue ? "text-red-600" : "text-[#4d7c0f]"
+              }`}
+            >
+              {d < 0 ? `${Math.abs(d)}d overdue` : d === 0 ? "Due today" : `${d}d left`}
+            </span>
+          )}
         </div>
 
-        <dl>
-          {t.target_client_name && <Row label="Client">{t.target_client_name}</Row>}
-          <Row label="Assigned by">{t.assigned_by || "—"}</Row>
-          <Row label="Assigned to">{t.assigned_to || "—"}</Row>
-          <Row label="Start date">{fmtDate(t.start_date)}</Row>
-          <Row label="Due date">
-            <span className={overdue ? "font-bold text-black" : ""}>{fmtDate(t.due_date)}</span>
-            {t.status !== "done" && d !== null && (
-              <span className={`ml-2 text-[11px] ${overdue ? "font-semibold text-black" : "text-gray-400"}`}>
-                {d < 0 ? `${Math.abs(d)}d overdue` : d === 0 ? "Due today" : `${d}d left`}
-              </span>
-            )}
-          </Row>
-        </dl>
+        {t.target_client_name && (
+          <div>
+            <p className="mb-1 text-[11px] font-semibold tracking-wide uppercase text-slate-400">Client</p>
+            <p className="text-sm font-semibold text-slate-900">{t.target_client_name}</p>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-3">
+                 {[
+            ["Assigned by", t.assigned_by, t.assigned_by_id],
+            ["Assigned to", t.assigned_to, t.assigned_to_id],
+          ].map(([label, name, id]) => (
+            <div key={label} className="p-3 border border-slate-200 rounded-xl">
+              <p className="mb-2 text-[11px] font-semibold tracking-wide uppercase text-slate-400">{label}</p>
+              <div className="flex items-center gap-2">
+                                <Avatar user={{ full_name: name || "—", image_url: photos[id] }} size="w-7 h-7" text="text-[10px]" />
+                <span className="text-sm font-medium truncate text-slate-800">{name || "—"}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {t.description && (
+          <div>
+            <p className="mb-1 text-[11px] font-semibold tracking-wide uppercase text-slate-400">Instructions</p>
+            <p className="p-3 text-sm whitespace-pre-wrap rounded-xl bg-slate-50 text-slate-700">{t.description}</p>
+          </div>
+        )}
 
         {showProof && (
           <div className="p-4 border border-gray-200 rounded-lg">
@@ -713,89 +772,123 @@ const Header = ({ toggleSidebar, sidebarOpen, user, onLogout, onNotificationClic
         </div>
 
         <div className="flex items-center gap-1 ml-auto">
-          {/* Notifications */}
+                   {/* Notifications */}
           <div className="relative" ref={notifRef}>
             <button
               onClick={() => {
                 setShowNotif((v) => !v);
                 setShowProfile(false);
               }}
-              className="relative p-2.5 hover:bg-gray-100 rounded-lg transition-colors duration-150"
+              aria-label="Notifications"
+              className={`relative p-2.5 rounded-full transition-colors ${
+                showNotif ? "bg-[#f1f6e7]" : "hover:bg-gray-100"
+              }`}
             >
               <FaBell
-                className={`text-base transition-colors ${
-                  unreadCount > 0 ? "text-black" : "text-gray-400"
-                } ${ringing ? "anim-bell" : ""}`}
+                className={`text-base ${showNotif || unreadCount ? "text-[#4d7c0f]" : "text-gray-400"} ${
+                  ringing ? "anim-bell" : ""
+                }`}
               />
               {unreadCount > 0 && (
-                <>
-                  <span className="absolute top-1 right-1 min-w-[16px] h-4 rounded-full bg-black anim-ping" />
-                  <span
-                    key={unreadCount}
-                    className="absolute top-1 right-1 flex items-center justify-center min-w-[16px] h-4 px-1 text-[10px] font-semibold text-white rounded-full bg-black anim-badge"
-                  >
-                    {unreadCount > 99 ? "99+" : unreadCount}
-                  </span>
-                </>
+                <span
+                  key={unreadCount}
+                  className="absolute top-0.5 right-0.5 flex items-center justify-center min-w-[17px] h-[17px] px-1 text-[10px] font-bold text-white bg-red-600 border-2 border-white rounded-full anim-badge"
+                >
+                  {unreadCount > 99 ? "99+" : unreadCount}
+                </span>
               )}
             </button>
 
             {showNotif && (
-              <div className="absolute right-0 mt-2 overflow-hidden bg-white border border-gray-200 shadow-xl w-96 rounded-xl anim-drop">
-                <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
-                  <h3 className="text-sm font-semibold text-black">Notifications</h3>
-                  {unreadCount > 0 && (
-                    <button onClick={markAllAsRead} className="text-xs font-medium text-gray-600 hover:text-black hover:underline">
-                      Mark all as read
-                    </button>
-                  )}
+              <div className="absolute right-0 mt-3 w-[400px] max-w-[calc(100vw-2rem)] overflow-hidden bg-white border border-slate-200 shadow-2xl rounded-2xl anim-drop">
+                <div className="px-4 pt-4 pb-3 border-b border-slate-100">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-base font-semibold text-[#14240a]">Notifications</h3>
+                    {unreadCount > 0 && (
+                      <button
+                        onClick={markAllAsRead}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#4d7c0f] hover:underline"
+                      >
+                        <FaCheck size={10} /> Mark all as read
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex gap-1.5 mt-3">
+                    {[
+                      { k: "all", label: "All", count: notifications.length },
+                      { k: "unread", label: "Unread", count: unreadCount },
+                    ].map((t) => (
+                      <button
+                        key={t.k}
+                        onClick={() => setNotifTab(t.k)}
+                        className={`px-3 py-1.5 text-xs font-semibold rounded-full transition ${
+                          notifTab === t.k
+                            ? "bg-[#14240a] text-white"
+                            : "bg-slate-100 text-slate-500 hover:bg-slate-200"
+                        }`}
+                      >
+                        {t.label} <span className="opacity-60">{t.count}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
-                <div className="overflow-y-auto max-h-96">
-                  {notifications.length === 0 ? (
-                    <div className="px-4 py-10 text-center">
-                      <FaBell className="mx-auto mb-2 text-2xl text-gray-200" />
-                      <p className="text-sm text-gray-400">No notifications</p>
+                <div className="overflow-y-auto max-h-[420px]">
+                  {groups.length === 0 ? (
+                    <div className="px-4 text-center py-14">
+                      <span className="flex items-center justify-center w-12 h-12 mx-auto mb-3 rounded-full bg-[#f1f6e7]">
+                        <FaBell className="text-[#4d7c0f]" />
+                      </span>
+                      <p className="text-sm font-semibold text-slate-700">You're all caught up</p>
+                      <p className="mt-1 text-xs text-slate-400">
+                        {notifTab === "unread" ? "No unread notifications." : "No notifications yet."}
+                      </p>
                     </div>
                   ) : (
-                    notifications.map((n, i) => {
-                      const Icon = getIcon(n.type);
-                      return (
-                        <button
-                          key={n.id}
-                          onClick={() => openDetail(n)}
-                          style={{ animationDelay: `${Math.min(i, 8) * 30}ms` }}
-                          className={`anim-item flex items-start w-full gap-3 px-4 py-3 text-left transition-colors hover:bg-gray-50 border-b border-gray-100 last:border-0 ${
-                            n.read ? "" : "bg-gray-50"
-                          }`}
-                        >
-                          <span className="flex items-center justify-center text-gray-700 bg-gray-100 rounded-full w-9 h-9 shrink-0">
-                            <Icon size={14} />
-                          </span>
-                          <div className="flex-1 min-w-0">
-                            <p className={`text-sm text-black ${n.read ? "font-normal" : "font-semibold"}`}>
-                              {n.title}
-                            </p>
-                            {n.message && <p className="text-xs text-gray-500 line-clamp-2">{n.message}</p>}
-                            <p className={`mt-0.5 text-[11px] ${n.read ? "text-gray-400" : "text-gray-700 font-medium"}`}>
-                              {timeAgo(n.created_at)}
-                            </p>
-                          </div>
-                          {!n.read ? (
-                            <span className="w-2.5 h-2.5 mt-2 bg-black rounded-full shrink-0" />
-                          ) : (
-                            <FaCheck className="mt-2 text-xs text-gray-300 shrink-0" />
-                          )}
-                        </button>
-                      );
-                    })
+                    groups.map((g) => (
+                      <div key={g.label}>
+                        <p className="sticky top-0 z-10 px-4 py-1.5 text-[10px] font-semibold tracking-wider uppercase text-slate-400 bg-slate-50/95">
+                          {g.label}
+                        </p>
+                        {g.items.map((n) => {
+                          const Icon = getIcon(n.type);
+                          return (
+                            <button
+                              key={n.id}
+                              onClick={() => openDetail(n)}
+                              className={`flex items-start w-full gap-3 px-4 py-3 text-left transition-colors border-b border-slate-100 ${
+                                n.read ? "hover:bg-slate-50" : "bg-[#f8fbf2] hover:bg-[#f1f6e7]"
+                              }`}
+                            >
+                              <span className={`flex items-center justify-center w-10 h-10 rounded-xl shrink-0 ${getTone(n.type)}`}>
+                                <Icon size={15} />
+                              </span>
+                              <span className="flex-1 min-w-0">
+                                <span className={`block text-sm ${n.read ? "text-slate-600" : "font-semibold text-slate-900"}`}>
+                                  {n.title}
+                                </span>
+                                {n.message && (
+                                  <span className="text-xs text-slate-500 line-clamp-2">{n.message}</span>
+                                )}
+                                <span
+                                  className={`block mt-1 text-[11px] ${
+                                    n.read ? "text-slate-400" : "font-semibold text-[#4d7c0f]"
+                                  }`}
+                                >
+                                  {timeAgo(n.created_at)}
+                                </span>
+                              </span>
+                              {!n.read && <span className="w-2 h-2 mt-1.5 rounded-full bg-[#4d7c0f] shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ))
                   )}
                 </div>
               </div>
             )}
           </div>
-
-          <div className="w-px h-6 mx-2 bg-gray-200" />
 
           {/* Profile */}
           <div className="relative" ref={profileRef}>
@@ -884,8 +977,8 @@ const Header = ({ toggleSidebar, sidebarOpen, user, onLogout, onNotificationClic
             {/* Top */}
             <div className="flex items-start justify-between gap-3 px-6 py-4 border-b border-gray-200">
               <div className="flex items-start gap-3">
-                <span className="flex items-center justify-center text-gray-700 bg-gray-100 rounded-full w-9 h-9 shrink-0">
-                  <DetailIcon size={14} />
+                              <span className={`flex items-center justify-center w-10 h-10 rounded-xl shrink-0 ${getTone(detailNotif.type)}`}>
+                  <DetailIcon size={15} />
                 </span>
                 <div>
                   <h2 className="text-sm font-semibold text-black">{detailNotif.title}</h2>
@@ -930,8 +1023,7 @@ const Header = ({ toggleSidebar, sidebarOpen, user, onLogout, onNotificationClic
               </button>
               <button
                 onClick={goToPage}
-                className="inline-flex items-center gap-2 h-9 px-4 text-sm font-medium text-white bg-black rounded-md hover:bg-gray-800"
-              >
+                className="inline-flex items-center gap-2 h-9 px-4 text-sm font-semibold text-white bg-[#14240a] rounded-lg hover:bg-[#2a4a0c]"              >
                 <FaExternalLinkAlt size={11} /> {isTaskNotif(detailNotif) ? "Open task page" : "Open page"}
               </button>
             </div>

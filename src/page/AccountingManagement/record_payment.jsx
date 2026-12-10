@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "../../lib/supabaseClient";
-import { completeActiveTask } from "../../lib/task_completion";
+import { completeActiveTask, getActiveTask } from "../../lib/task_completion";
+import PendingTasks from "../../components/pending_task";
 import {
   FaSearch,
   FaTimes,
@@ -12,6 +13,8 @@ import {
   FaFileInvoiceDollar,
   FaUndo,
 } from "react-icons/fa";
+
+
 const inputCls =
   "w-full px-3 py-2 text-sm border border-gray-200 rounded-md focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-100 bg-white transition";
 const labelCls = "block text-xs font-medium text-gray-500 mb-1";
@@ -372,7 +375,11 @@ export default function RecordPayment({
     setClientCredit(0);
     setSoaPage(1);
   };
-
+useEffect(() => {
+  const t = getActiveTask();
+  if (t?.task_type === "record_payment" && t.target_client)
+    selectClient(t.target_client);
+}, []); // eslint-disable-line react-hooks/exhaustive-deps
   // ── Fetch the client's available credit balance ──
   const fetchClientCredit = useCallback(async (client) => {
     if (!client) return;
@@ -937,7 +944,7 @@ const bumpFundPools = async ({ incomeAlloc, remittanceAlloc }) => {
         return;
       }
       if (Number(original.amount) < 0) {
-  setMessage("Hindi pwedeng i-reverse ang isang reversal entry.");
+  setMessage("A reversal entry cannot be reversed.");
   setMessageType("error");
   setReversing(false);
   return;
@@ -996,7 +1003,7 @@ if (excess > 0.005) {
   creditBalance = Number(credit?.balance || 0);
   if (creditBalance + 0.005 < excess) {
     setMessage(
-      "Nagamit na ang credit mula sa bayad na ito. I-reverse muna ang Apply credit.",
+      "The credit from this payment has already been used. Please reverse the Apply credit first.",
     );
     setMessageType("error");
     setReversing(false);
@@ -1194,6 +1201,19 @@ if (original.payment_method === "credit") {
           </button>
         </div>
       )}
+
+        <div className="px-6 pt-6">
+        <PendingTasks
+          taskType="record_payment"
+          currentUser={currentUser}
+          selectedClient={selectedClient}
+          refreshKey={saving}
+          onPick={(client) => {
+            clearClient();
+            selectClient(client);
+          }}
+        />
+      </div>
 
       {/* Split view */}
       <div className="grid grid-cols-1 gap-5 p-6 lg:grid-cols-5">
@@ -1636,8 +1656,7 @@ if (original.payment_method === "credit") {
                     Gov't Remittance is settled first (up to ₱
                     {fmt(Math.max(selectedBilling.remittanceBalance, 0))}),
                     then Retainer Fee (up to ₱
-                    {fmt(Math.max(selectedBilling.incomeBalance, 0))}). Ang
-                    remittance ay awtomatikong itatag per account.
+                    {fmt(Math.max(selectedBilling.incomeBalance, 0))})Remittance is automatically tagged per account.
                   </p>
                   {parseFloat(amount) > remainingBalance + 0.005 && (
                     <p className="mt-1 text-[11px] text-amber-600">

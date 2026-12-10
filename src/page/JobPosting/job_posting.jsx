@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, createContext, useContext } from "react";
 import {
   FaPlus,
   FaTimes,
@@ -24,6 +24,7 @@ import Swal from "sweetalert2";
 import { supabase, userAPI, notificationAPI } from "../../lib/supabaseClient";
 import { setActiveTask } from "../../lib/task_completion";
 import { useApprovalPermission } from "../../hooks/approval_permission";
+import TaskRecord from "./task_record";
 
 // ─── CONFIG ──────────────────────────────────────────────────────────────────
 // Same palette as Dashboard
@@ -94,7 +95,7 @@ const initials = (name) =>
 
 const NEEDS_CLIENT = ["create_billing", "record_payment"];
 // Auto-completed via page event: manual Mark Done / status changes are not allowed
-const AUTO_COMPLETE = ["create_billing", "record_payment"];
+const AUTO_COMPLETE = ["create_billing", "record_payment", "undeposited_funds"];
 
 const daysLeft = (d) => {
   if (!d) return null;
@@ -241,13 +242,18 @@ const TypeBadge = ({ label }) => (
   </span>
 );
 
-const Avatar = ({ name, size = "w-7 h-7 text-[10px]" }) => (
-  <span
-className={`inline-flex items-center justify-center font-semibold text-white bg-[#4d7c0f] rounded-full shrink-0 ${size}`}  >
-    {initials(name)}
-  </span>
-);
+const Photos = createContext({});
 
+const Avatar = ({ name, size = "w-7 h-7 text-[10px]" }) => {
+  const src = useContext(Photos)[name];
+  return src ? (
+    <img src={src} alt={name} className={`object-cover rounded-full shrink-0 ${size}`} />
+  ) : (
+    <span className={`inline-flex items-center justify-center font-semibold text-white bg-[#4d7c0f] rounded-full shrink-0 ${size}`}>
+      {initials(name)}
+    </span>
+  );
+};
 const StatBox = ({ icon: Icon, label, value, dark = false }) => (
   <div
     className={`p-4 rounded-2xl border transition hover:-translate-y-0.5 hover:shadow-md ${
@@ -590,18 +596,8 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
     setShowModal(true);
   };
 
-  const onTypeChange = (value) => {
-    const type = TASK_TYPES.find((t) => t.value === value);
-    setForm((f) => ({
-      ...f,
-      task_type: value,
-      title:
-        !f.title || TASK_TYPES.some((t) => t.label === f.title)
-          ? value === "other"
-            ? ""
-            : type.label
-          : f.title,
-    }));
+   const onTypeChange = (value) => {
+    setForm((f) => ({ ...f, task_type: value }));
   };
 
   const handleSave = async (e) => {
@@ -639,7 +635,16 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
       };
 
       if (form.id) {
-        const { error: err } = await supabase.from("tasks").update(payload).eq("id", form.id);
+        const old = tasks.find((t) => t.id === form.id);
+const changed =
+  old &&
+  (old.task_type !== payload.task_type ||
+    old.target_client_id !== payload.target_client_id);
+
+const { error: err } = await supabase
+  .from("tasks")
+  .update(changed ? { ...payload, completed_ref_id: null } : payload)
+  .eq("id", form.id);
         if (err) throw err;
       } else {
         const { data: created, error: err } = await supabase
@@ -680,9 +685,21 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
   // (now only used inside the View modal)
   const openTaskPage = async (task) => {
     const type = TASK_TYPES.find((t) => t.value === task.task_type);
-    if (!type?.page) return;
+   if (!type?.page) return;
 
-    // fetch the full client row so it's ready when the page opens
+if (task.completed_ref_id) {
+  const r = await Swal.fire({
+    icon: "warning",
+    title: "Task already has a record",
+    text: `Ref #${task.completed_ref_id}. Edit that record. Only create a new one if it was removed or voided.`,
+    showCancelButton: true,
+    confirmButtonColor: ACCENT,
+    confirmButtonText: "Open anyway",
+  });
+  if (!r.isConfirmed) return;
+}
+
+// fetch the full client row so it's ready when the page opens
     let client = null;
     if (task.target_client_id) {
       const { data } = await supabase
@@ -695,9 +712,13 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
       client = data;
     }
 
-    setActiveTask({ ...task, target_client: client });
+     setActiveTask({ ...task, target_client: client });
     if (task.status === "pending") await patchTask(task, { status: "in_progress" });
-    onNavigate?.(type.page);
+
+    if (!onNavigate) {
+      return Swal.fire("Cannot open page", `onNavigate is not passed to JobPostingTasks (${type.page}).`, "error");
+    }
+    onNavigate(type.page);
   };
 
   // Assignee: Mark as done manually (mainly for "Other") → For Review
@@ -836,7 +857,10 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
     { k: "tracking", label: "Tracking" },
   ];
 
+  const photos = Object.fromEntries(users.map((u) => [u.full_name, u.image_url]));
+
   return (
+    <Photos.Provider value={photos}>
       <div className="min-h-screen bg-[#f6f8f5]">
       <style>{SHIMMER_CSS}</style>
 
@@ -1078,6 +1102,7 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
                         const mine = isAssignedToMe(t);
                         const canWork = mine && (t.status === "pending" || t.status === "in_progress");
                         const isAuto = AUTO_COMPLETE.includes(t.task_type);
+const canSubmit = canWork && (!isAuto || Boolean(t.completed_ref_id && t.review_note));
                         const canReview = byMe && t.status === "for_review";
                         const canManage = byMe && canAssign;
                         const person = tab === "mine" ? t.assigned_by : t.assigned_to;
@@ -1168,7 +1193,7 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
                             </td>
                             <td className="px-4 py-4" onClick={(e) => e.stopPropagation()}>
                               <div className="flex items-center justify-end gap-1.5">
-                                {canWork && !isAuto && (
+                                {canSubmit && (
                                   <button onClick={() => markDone(t)} className={btnPrimary} title="Submit for review">
                                     <FaCheck size={9} /> Mark as Done
                                   </button>
@@ -1293,6 +1318,7 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
                     <div className="px-4 py-3 text-sm text-gray-800 border-l-4 border-black rounded-lg bg-gray-50">
                       <p className="text-[11px] font-semibold uppercase text-black">Returned — needs fixes</p>
                       {t.review_note}
+{t.completed_ref_id && <p className="mt-1 text-xs">Existing record: Ref #{t.completed_ref_id}</p>}
                     </div>
                   )}
 
@@ -1385,7 +1411,7 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
                       )}
                     </div>
                   )}
-
+<TaskRecord key={t.id} task={t} />
                   {/* History / activity log */}
                   {historyLoading ? (
                     <div>
@@ -1475,7 +1501,7 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
                         Open {type?.label} <FaExternalLinkAlt size={9} />
                       </button>
                     )}
-                    {canWork && !isAuto && (
+                    {canWork && (!isAuto || Boolean(t.completed_ref_id && t.review_note)) && (
                       <button
                         onClick={() => {
                           setViewId(null);
@@ -1714,5 +1740,6 @@ export default function JobPostingTasks({ currentUser, user, loggedInUser, onNav
         </div>
       )}
     </div>
+    </Photos.Provider>
   );
 }

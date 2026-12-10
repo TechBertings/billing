@@ -7,6 +7,7 @@ import {
   FaTimes,
 } from "react-icons/fa";
 import { completeActiveTask } from "../../lib/task_completion";
+import PendingTasks from "../../components/pending_task";
 
 const RECEIVING_BANKS = [
   { value: "bdo", label: "BDO" },
@@ -111,7 +112,7 @@ export default function UndepositedFunds({ currentUser }) {
       .maybeSingle();
 
     let items = [];
-    let error = billError?.message || (!bill ? "Walang nahanap na SOA." : "");
+    let error = billError?.message || (!bill ? "SOA not found.." : "");
     if (bill) {
       const res = await supabase
         .from("billing_items")
@@ -244,6 +245,14 @@ export default function UndepositedFunds({ currentUser }) {
             </div>
           </div>
         </div>
+      </div>
+
+      <div className="mb-4">
+        <PendingTasks
+          taskType="undeposited_funds"
+          currentUser={currentUser}
+          refreshKey={saving}
+        />
       </div>
 
       {/* DEPOSIT CONTROLS */}

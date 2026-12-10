@@ -13,6 +13,8 @@ export const setActiveTask = (task) => {
         title: task.title,
         assigned_by: task.assigned_by,
         assigned_by_id: task.assigned_by_id,
+assigned_to: task.assigned_to,
+assigned_to_id: task.assigned_to_id,
         target_client_id: task.target_client_id,
         target_client_name: task.target_client_name,
         target_client: task.target_client || null, // buong client row
@@ -51,33 +53,49 @@ export async function completeActiveTask(taskType, refId = null, clientId = null
   if (!active || active.task_type !== taskType) return false;
 
   // Hindi ito ang client na naka-assign sa task → huwag i-complete
-  if (
-    active.target_client_id &&
-    clientId &&
-    String(active.target_client_id) !== String(clientId)
-  ) {
+if (refId == null && ["create_billing", "record_payment"].includes(taskType)) {
+  console.error("completeActiveTask: walang refId");
+  return false;
+}
+
+if (
+  active.target_client_id &&
+  String(active.target_client_id) !== String(clientId)
+) {
     Swal.fire({
       icon: "warning",
-      title: "Hindi ito ang naka-assign na client",
-      text: `Ang task na "${active.title}" ay para kay ${active.target_client_name}. Hindi ito mabibilang bilang tapos.`,
+      title: "Wrong client",
+      text: `The task "${active.title}" is assigned to ${active.target_client_name}. This will not be counted as completed.`,
     });
     return false;
   }
 
-  const { error } = await supabase
-    .from("tasks")
-    .update({
-      status: "for_review",
-      completed_at: new Date().toISOString(),
-      completed_ref_id: refId != null ? String(refId) : null,
-    })
-    .eq("id", active.id)
-    .neq("status", "done");
+const { data, error } = await supabase
+  .from("tasks")
+  .update({
+    status: "for_review",
+    completed_at: new Date().toISOString(),
+    completed_ref_id: refId != null ? String(refId) : null,
+  })
+  .eq("id", active.id)
+  .in("status", ["pending", "in_progress"])
+  .select("id");
 
-  if (error) {
-    console.error("completeActiveTask:", error);
-    return false;
-  }
+if (error || !data?.length) {
+  console.error("completeActiveTask:", error || "walang na-update na task");
+  return false;
+}
+
+const { error: logErr } = await supabase.from("task_activity").insert([
+  {
+    task_id: active.id,
+    action: "submitted",
+    actor_name: active.assigned_to,
+    actor_id: active.assigned_to_id,
+    note: refId != null ? `Ref #${refId}` : null,
+  },
+]);
+if (logErr) console.error("logActivity:", logErr);
 
   try {
     if (active.assigned_by_id) {

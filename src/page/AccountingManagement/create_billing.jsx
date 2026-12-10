@@ -18,6 +18,8 @@ import {
 import { LOGO_B64 } from "../../logo_b64";
 import { useApprovalPermission } from "../../hooks/approval_permission";
 import { completeActiveTask, getActiveTask } from "../../lib/task_completion";
+import PendingTasks from "../../components/pending_task";
+
 
 function fmt(n) {
   return Number(n || 0).toLocaleString("en-PH", {
@@ -1071,7 +1073,7 @@ export default function CreateBilling({ currentUser }) {
       setMessage("SOA submitted for approval.");
       setMessageType("success");
       setSavedBilling(buildSnapshot(filledItems));
-      await completeActiveTask("create_billing", bill.soa_number);
+     await completeActiveTask("create_billing", bill.soa_number, bill.client_id);
 
       // Notify approvers (hindi dapat mag-fail ang submit kahit pumalpak ito)
       try {
@@ -1171,7 +1173,7 @@ export default function CreateBilling({ currentUser }) {
       const bill = await upsertBilling("approved", filledItems);
       setSoaStatus("approved");
       await notifyCreatorApproved(bill);
-      await completeActiveTask("create_billing", bill.soa_number);
+      await completeActiveTask("create_billing", bill.soa_number, bill.client_id);
       // Generate the styled HTML email body
       const htmlBody = buildSOAEmailHTML({
         clientFirstName:
@@ -1262,7 +1264,7 @@ export default function CreateBilling({ currentUser }) {
     try {
       const bill = await upsertBilling("approved", filledItems);
       await notifyCreatorApproved(bill);
-      await completeActiveTask("create_billing", bill.soa_number);
+     await completeActiveTask("create_billing", bill.soa_number, bill.client_id);
       setMessage("SOA approved successfully.");
       setMessageType("success");
     } catch (err) {
@@ -1450,6 +1452,17 @@ export default function CreateBilling({ currentUser }) {
       )}
 
       <div className="px-6 py-6 space-y-5">
+        <PendingTasks
+          taskType="create_billing"
+          currentUser={currentUser}
+          selectedClient={selectedClient}
+          refreshKey={saving || approving}
+          onPick={(client) => {
+            if (savedBillingId) resetForm();
+            selectClient(client);
+          }}
+        />
+
         {/* SOA DETAILS + CLIENT */}
         <div className="grid grid-cols-2 gap-5">
           {/* SOA Details */}
