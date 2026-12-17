@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { supabase } from "../../lib/supabaseClient";
 import { FaSearch, FaSync, FaEye, FaPrint, FaFilePdf, FaTimes, FaCopy } from "react-icons/fa";
 import PageHeader, { HeaderButton } from "../../components/page_header";
 import { Sk } from "../../components/skeleton";
 import {
+  fetchAll,
   longDate,
   loadScript,
   toDataURL,
@@ -67,7 +68,8 @@ export default function TransmittalHistory() {
   const [pageSize, setPageSize] = useState(20);
 
   const [selected, setSelected] = useState(null);
-  const [pdfBusy, setPdfBusy] = useState(false);
+   const [pdfBusy, setPdfBusy] = useState(false);
+  const requestId = useRef(0);
 
   // debounce search
   useEffect(() => {
@@ -79,14 +81,16 @@ export default function TransmittalHistory() {
     setPage(1);
   }, [debounced, dateFrom, dateTo, pageSize]);
 
-  const load = useCallback(async () => {
+   const load = useCallback(async () => {
+    const reqId = ++requestId.current;
     setLoading(true);
     setError("");
     try {
       let q = supabase
         .from("transmittals")
-        .select("*, transmittal_logs(id, action, performed_at)", { count: "exact" })
+        .select("*", { count: "exact" })
         .order("created_at", { ascending: false })
+        .order("id")
         .range((page - 1) * pageSize, page * pageSize - 1);
 
       if (debounced) {
@@ -98,12 +102,31 @@ export default function TransmittalHistory() {
 
       const { data, error: err, count } = await q;
       if (err) throw err;
-      setItems(data || []);
+
+      // fetch all logs for the rows on this page
+      const ids = (data || []).map((r) => r.id);
+      const logs = ids.length
+        ? await fetchAll(() =>
+            supabase
+              .from("transmittal_logs")
+              .select("id, transmittal_id, action, performed_at")
+              .in("transmittal_id", ids)
+              .order("id")
+          )
+        : [];
+      if (reqId !== requestId.current) return; // a newer request replaced this one
+
+      const list = (data || []).map((r) => ({
+        ...r,
+        transmittal_logs: logs.filter((l) => l.transmittal_id === r.id),
+      }));
+      setItems(list);
       setTotal(count || 0);
 
       // keep the open modal in sync (logs count, etc.)
-      setSelected((cur) => (cur ? (data || []).find((r) => r.id === cur.id) || cur : cur));
+      setSelected((cur) => (cur ? list.find((r) => r.id === cur.id) || cur : cur));
     } catch (e) {
+      if (reqId !== requestId.current) return;
       setError(e.message || "Failed to load transmittals.");
     }
     setLoading(false);
@@ -255,9 +278,9 @@ export default function TransmittalHistory() {
                   Array.from({ length: 8 }, (_, i) => (
                     <tr key={i} className="border-t border-gray-100">
                       <td className="px-4 py-3"><Sk className="w-20 h-3" /></td>
-                      <td className="px-4 py-3"><Sk className="w-28 h-3" /></td>
+                      <td className="px-4 py-3"><Sk className="h-3 w-28" /></td>
                       <td className="px-4 py-3"><Sk className="h-3 w-44" /></td>
-                      <td className="px-4 py-3"><Sk className="h-3 w-40" /></td>
+                      <td className="px-4 py-3"><Sk className="w-40 h-3" /></td>
                       <td className="px-4 py-3"><Sk className="w-6 h-3 ml-auto" /></td>
                       <td className="px-4 py-3"><Sk className="w-6 h-3 ml-auto" /></td>
                       <td className="px-4 py-3"><Sk className="w-6 h-3 ml-auto" /></td>
@@ -369,13 +392,13 @@ export default function TransmittalHistory() {
                 <button
                   onClick={reexport}
                   disabled={pdfBusy}
-                  className="flex items-center gap-2 h-9 px-4 text-sm font-medium text-red-600 transition bg-white border border-red-200 rounded-lg hover:bg-red-50 disabled:opacity-40"
+                  className="flex items-center gap-2 px-4 text-sm font-medium text-red-600 transition bg-white border border-red-200 rounded-lg h-9 hover:bg-red-50 disabled:opacity-40"
                 >
                   <FaFilePdf size={12} /> {pdfBusy ? "Generating..." : "Re-export PDF"}
                 </button>
                 <button
                   onClick={reprint}
-                  className="flex items-center gap-2 h-9 px-4 text-sm font-medium text-white transition rounded-lg hover:opacity-90"
+                  className="flex items-center gap-2 px-4 text-sm font-medium text-white transition rounded-lg h-9 hover:opacity-90"
                   style={{ background: GREEN }}
                 >
                   <FaPrint size={12} /> Reprint

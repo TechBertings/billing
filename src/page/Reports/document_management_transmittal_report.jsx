@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { supabase } from "../../lib/supabaseClient";
-import { FaPrint, FaFilePdf, FaPlus, FaTrash, FaClone, FaTimes, FaEye, FaUser, FaSave} from "react-icons/fa";
+import { FaPrint, FaFilePdf, FaTrash, FaTimes, FaEye, FaUser, FaSave } from "react-icons/fa";
 import PageHeader, { HeaderButton } from "../../components/page_header";
+import { Sk } from "../../components/skeleton";
 
 const GREEN = "#1a5c2e";
 const LIGHT_GREEN = "#e8f5ec";
@@ -104,6 +105,97 @@ export const toDataURL = async (src) => {
     return null;
   }
 };
+
+// Fetch every row in batches, past the 1000-row API limit
+export const fetchAll = async (buildQuery) => {
+  const all = [];
+  while (true) {
+    const { data, error } = await buildQuery().range(all.length, all.length + 999);
+    if (error) throw error;
+    if (!data.length) return all;
+    all.push(...data);
+  }
+};
+
+// Lahat ng Gov't Remittance na na-bill sa client (approved na SOA), pinakabago muna
+const fetchRemittances = async (clientCode) => {
+  const data = await fetchAll(() =>
+    supabase
+      .from("billing_statements")
+      .select("id, soa_number, soa_date, billing_items(id, account_code, agency, description, period_covered, item_type)")
+      .eq("client_id", clientCode)
+      .in("status", ["approved", "unpaid", "paid"])
+      .order("soa_date", { ascending: false })
+      .order("soa_number", { ascending: false })
+      .order("id")
+  );
+  if (!data.length) return [];
+
+  // payments
+  const ids = data.map((s) => s.id);
+  const receipts = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const rc = await fetchAll(() =>
+      supabase
+        .from("official_receipts")
+        .select("billing_id, remittance_amount, remittance_breakdown")
+        .in("billing_id", ids.slice(i, i + 100))
+        .order("id")
+    );
+    receipts.push(...rc);
+  }
+  const paid = {};
+  const legacy = {};
+  receipts.forEach((r) => {
+    const bd = r.remittance_breakdown;
+    if (bd && typeof bd === "object" && Object.keys(bd).length) {
+      paid[r.billing_id] = paid[r.billing_id] || {};
+      Object.keys(bd).forEach((k) => {
+        paid[r.billing_id][k] = (paid[r.billing_id][k] || 0) + (Number(bd[k]) || 0);
+      });
+    } else {
+      legacy[r.billing_id] = (legacy[r.billing_id] || 0) + (Number(r.remittance_amount) || 0);
+    }
+  });
+
+  // NEW: mga naipadala/na-save nang billing item ng client na ito
+  const sentRows = await fetchAll(() =>
+    supabase
+      .from("transmittals")
+      .select("item_ids")
+      .eq("client_id", clientCode)
+      .order("id")
+  );
+  const sent = new Set(
+    sentRows
+      .flatMap((t) => (Array.isArray(t.item_ids) ? t.item_ids : []))
+      .map(String)
+  );
+
+  return data
+    .map((s) => ({
+      id: s.id,
+      soa_number: s.soa_number,
+      soa_date: s.soa_date,
+      rows: s.billing_items
+                .filter((i) => i.item_type === "remittance")
+        .filter((i) => i.agency !== "RETAINER")
+        .filter((i) => (paid[s.id]?.[i.account_code] || 0) > 0.005 || (legacy[s.id] || 0) > 0.005)
+        .filter((i) => !sent.has(String(i.id)))
+        .sort((a, b) => (a.agency || "").localeCompare(b.agency || ""))
+        .map((i) => ({
+          item_id: i.id,
+          period: i.period_covered || (s.soa_date || "").slice(0, 4),
+          qty: "1",
+          location: i.agency || "",
+          description: i.description || "",
+          remarks: s.soa_number || "",
+        })),
+    }))
+    .filter((s) => s.rows.length);
+};
+const toRows = (list) =>
+  list.length ? list.map((i) => newRow(i)) : Array.from({ length: 5 }, () => newRow());
 
 // ─── PRINT / SHEET STYLES ─────────────────────────────────────────────────────
 export const CSS = `
@@ -419,6 +511,7 @@ export default function TransmittalReport() {
   const [clientResults, setClientResults] = useState([]);
 const [showClientDrop, setShowClientDrop] = useState(false);
 const clientRef = useRef(null);
+const clientInputRef = useRef(null);
   const [attn, setAttn] = useState("");
   const [re, setRe] = useState("");
   const [date, setDate] = useState(todayISO());
@@ -427,9 +520,26 @@ const clientRef = useRef(null);
   const [pdfBusy, setPdfBusy] = useState(false);
 const [error, setError] = useState("");
 const [showPreview, setShowPreview] = useState(false);
+const [remitSoas, setRemitSoas] = useState([]);   // lahat ng SOA na may payment
+const [pickedSoas, setPickedSoas] = useState([]); // ids ng pinili
+const [remit, setRemit] = useState([]);           // rows ng mga napili
+const [remitStart, setRemitStart] = useState(0);
+const [loadingSoa, setLoadingSoa] = useState(false);
+   const latestClient = useRef(null);
+  const savingRef = useRef(false);
+  const [nextNo, setNextNo] = useState("");
+
+  const fetchNextNo = useCallback(async () => {
+    const { data, error: err } = await supabase.rpc("peek_tf_no");
+    if (!err) setNextNo(data);
+  }, []);
+
+  useEffect(() => {
+    if (!savedId) fetchNextNo();
+  }, [savedId, fetchNextNo]);
 
 
- // Client search (same query as Billing Summary)
+// Client search (same query as Billing Summary)
 const searchClients = useCallback(async (term) => {
   let q = supabase
     .from("client_profile")
@@ -444,14 +554,23 @@ const searchClients = useCallback(async (term) => {
     q = q.order("business_name", { ascending: true });
   }
   const { data, error: err } = await q;
-  if (!err) setClientResults(data || []);
+  return err ? null : data || [];
 }, []);
 
+// Debounce: search 300ms after the user stops typing, and ignore outdated responses
 useEffect(() => {
-  if (!showClientDrop) return;
-  const t = setTimeout(() => searchClients(client), 300);
-  return () => clearTimeout(t);
-}, [client, showClientDrop, searchClients]);
+  if (!showClientDrop || clientId) return;
+  let cancelled = false;
+  const t = setTimeout(async () => {
+    const data = await searchClients(client);
+    if (!cancelled && data) setClientResults(data);
+  }, 300);
+  return () => {
+    cancelled = true;
+    clearTimeout(t);
+  };
+}, [client, clientId, showClientDrop, searchClients]);
+
 
 useEffect(() => {
   const handler = (e) => {
@@ -461,16 +580,77 @@ useEffect(() => {
   return () => document.removeEventListener("mousedown", handler);
 }, []);
 
+// bagong TF No. kapag napalitan ang laman galing billing
+const resetSaved = () => {
+  setSavedId(null);
+  setTfNo("");
+  setSavedKey("");
+};
+
+const clearClientData = () => {
+  latestClient.current = null;
+  setLoadingSoa(false);
+  setRemit([]);
+  setRemitSoas([]);
+  setPickedSoas([]);
+  setRemitStart(0);
+  setRows(toRows([]));
+  setAttn("");
+  setRe("");
+  resetSaved();
+};
+const showBatch = (list, start) => {
+  setRemitStart(start);
+  setRows(toRows(list.slice(start, start + MAX_ROWS)));
+  resetSaved();
+};
+
+const changeBatch = (start) => {
+ if (!isSaved && !window.confirm("Unsaved edits will be lost. Continue?")) return;  
+  showBatch(remit, start);
+};
+
+const applyPick = (ids) => {
+  if (savedId && !isSaved && !window.confirm("Unsaved edits will be lost. Continue?")) return;
+  const list = remitSoas.filter((s) => ids.includes(s.id)).flatMap((s) => s.rows);
+  setPickedSoas(ids);
+  setRemit(list);
+  showBatch(list, 0);
+  if (list.length) setRe((v) => v || "Government Remittances");
+};
+const togglePick = (id) =>
+  applyPick(pickedSoas.includes(id) ? pickedSoas.filter((x) => x !== id) : [...pickedSoas, id]);
+
+const loadRemittances = async (clientCode) => {
+  latestClient.current = clientCode;
+  setRemit([]); setRemitSoas([]); setPickedSoas([]);
+  setLoadingSoa(true);
+  try {
+    const list = await fetchRemittances(clientCode);
+    if (latestClient.current !== clientCode) return;
+    setRemitSoas(list);
+    showBatch([], 0); // blangko muna hanggang may mapili
+    setError(list.length ? "" : "No SOA recorded for this client .");
+  } catch (err) { 
+    if (latestClient.current === clientCode) setError("Failed to load remittances: " + err.message);
+  } finally {
+    if (latestClient.current === clientCode) setLoadingSoa(false);
+  }
+};
+
 const pickClient = async (c) => {
+  if (c.client_id !== clientId) clearClientData();   // BAGO
   setClient(getClientName(c));
   setClientId(c.client_id);
   setShowClientDrop(false);
+  if (!(savedId && c.client_id === clientId)) loadRemittances(c.client_id);
   // contact_person is fetched separately so a missing column can't break the list
   const { data, error: err } = await supabase
     .from("client_profile")
     .select("contact_person")
     .eq("id", c.id)
     .maybeSingle();
+  if (latestClient.current !== c.client_id) return;  // BAGO
   if (!err && data?.contact_person) setAttn(data.contact_person);
 };
 
@@ -495,6 +675,14 @@ const pickClient = async (c) => {
 
   const removeRow = (id) =>
     setRows((p) => (p.length === 1 ? [newRow()] : p.filter((r) => r.id !== id)));
+
+  // Fields that came from billing are read-only
+  const lockProps = (r) => ({
+    readOnly: !!r.item_id,
+    className: r.item_id
+      ? `${cellInputCls.replace("bg-white", "bg-gray-100")} text-gray-500 cursor-not-allowed`
+      : cellInputCls,
+  });
 
   // Cleaned data used by preview, print, and PDF
   const d = useMemo(
@@ -540,9 +728,46 @@ const pickClient = async (c) => {
     if (err) console.error("log failed:", err);
   };
 
+const refreshSoas = async () => {
+  if (!clientId) return;
+  try {
+    const list = await fetchRemittances(clientId);
+    if (latestClient.current !== clientId) return;
+    setRemitSoas(list);
+    setPickedSoas([]);
+  } catch (err) {
+    console.error("refresh failed:", err);
+  }
+};
   const handleSave = async () => {
     if (!validate()) return;
     setSaving(true);
+      const itemIds = [
+      ...new Set(
+        rows
+          .filter((r) => r.item_id && String(r.description).trim())
+          .map((r) => String(r.item_id))
+      ),
+    ];
+
+    // BAGO: siguraduhing sa client na ito naka-bill ang mga item
+    if (itemIds.length) {
+      const { data: owned, error: oErr } = clientId
+        ? await supabase
+            .from("billing_items")
+            .select("id, billing_statements!inner(client_id)")
+            .in("id", itemIds)
+            .eq("billing_statements.client_id", clientId)
+        : { data: [], error: null };
+
+      if (oErr || owned.length !== itemIds.length) {
+        setError(oErr ? "Unable to verify billing items: " + oErr.message
+              : "Some items are not billed to this client.");
+        setSaving(false);
+        return;
+      }
+    }
+
     const record = {
       client_id: clientId,
       client_name: d.client,
@@ -551,6 +776,7 @@ const pickClient = async (c) => {
       tf_date: date || null,
       prepared_by: d.preparedBy,
       rows: d.rows,
+      item_ids: itemIds,
       updated_at: new Date().toISOString(),
     };
     try {
@@ -569,8 +795,9 @@ const pickClient = async (c) => {
         setTfNo(data.tf_no);
         await logAction(data.id, "saved");
       }
-      setSavedKey(currentKey);
+           setSavedKey(currentKey);
       setError("");
+      await refreshSoas();
     } catch (err) {
       console.error(err);
       setError("Failed to save: " + (err.message || "unknown error"));
@@ -578,21 +805,28 @@ const pickClient = async (c) => {
     setSaving(false);
   };
 
-  const handleNew = () => {
-        if (savedId && !isSaved && !window.confirm("You have unsaved changes. Start a new transmittal?")) return;
-    setSavedId(null);
-    setTfNo("");
-    setSavedKey("");
-    setClientId(null);
-    setClient("");
-    setAttn("");
-    setRe("");
-    setPreparedBy("");
-    setDate(todayISO());
-    setRows(Array.from({ length: 5 }, () => newRow()));
-    setError("");
+  // Block a second click while a save is still running
+  const saveOnce = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    try {
+      await handleSave();
+    } finally {
+      savingRef.current = false;
+    }
   };
-
+// Remove the selected client so another one can be picked
+const handleChangeClient = () => {
+  const hasWork = !isSaved && (savedId || rows.some((r) => r.description.trim()));
+ if (hasWork && !window.confirm("Unsaved edits will be lost. Continue?")) return;
+  clearClientData();
+  setClientId(null);
+  setClient("");
+  setClientResults([]);
+  setError("");
+  setShowClientDrop(true);
+  clientInputRef.current?.focus();
+};
   const handlePrint = async () => {
     if (!isSaved) { setError("Please save the transmittal first."); return; }
     await logAction(savedId, "printed");
@@ -633,49 +867,25 @@ const pickClient = async (c) => {
 
  
 
-<PageHeader
-  eyebrow="Reports"
-  title="Transmittal Form"
-  subtitle="Prepare, save and print transmittal forms for client documents."
-  loading={saving || pdfBusy}
-  stats={[
-    { label: "TF No.", value: tfNo || "—" },
-    { label: "Status", value: !savedId ? "Draft" : isSaved ? "Saved" : "Unsaved changes" },
-  ]}
->
-  <HeaderButton icon={<FaPlus size={12} />} onClick={handleNew}>
-    New
-  </HeaderButton>
-  <HeaderButton icon={<FaEye size={12} />} onClick={() => setShowPreview(true)}>
-    Preview
-  </HeaderButton>
-  <HeaderButton
-    icon={<FaSave size={12} />}
-    onClick={handleSave}
-    disabled={saving || isSaved}
+<div className="print:hidden">
+  <PageHeader
+    title="Transmittal Form"
+    subtitle="Create, save, and print a transmittal for a client."
+    loading={loadingSoa}
+        stats={[{ label: tfNo ? (isSaved ? "Saved" : "Unsaved changes") : "Next TF No.", value: tfNo || nextNo || "..." }]}
   >
-    {saving ? "Saving..." : savedId ? "Update" : "Save"}
-  </HeaderButton>
-  <HeaderButton
-    icon={<FaFilePdf size={12} />}
-    onClick={exportPDF}
-    disabled={pdfBusy || !isSaved}
-    title={!isSaved ? "Save first" : ""}
-  >
-    {pdfBusy ? "Generating..." : "PDF"}
-  </HeaderButton>
-  <HeaderButton
-    variant="solid"
-    icon={<FaPrint size={12} />}
-    onClick={handlePrint}
-    disabled={!isSaved}
-    title={!isSaved ? "Save first" : ""}
-  >
-    Print
-  </HeaderButton>
-</PageHeader>
+    <HeaderButton icon={<FaEye size={12} />} onClick={() => setShowPreview(true)}>Preview</HeaderButton>
+    <HeaderButton icon={<FaSave size={12} />} onClick={saveOnce} disabled={saving || isSaved || loadingSoa}>
+      {saving ? "Saving..." : savedId ? "Update" : "Save"}
+    </HeaderButton>
+    <HeaderButton icon={<FaFilePdf size={12} />} onClick={exportPDF} disabled={pdfBusy || !isSaved}>
+      {pdfBusy ? "Generating..." : "Export PDF"}
+    </HeaderButton>
+    <HeaderButton icon={<FaPrint size={12} />} onClick={handlePrint} disabled={!isSaved}>Print</HeaderButton>
+  </PageHeader>
+</div>
 
-<div className="max-w-6xl px-6 pt-5 mx-auto">
+<div className="px-6 pt-5 print:hidden">
   {error && (
     <div className="flex items-center justify-between px-4 py-2.5 mb-5 text-sm text-red-700 border-l-4 border-red-500 rounded-md bg-red-50">
       {error}
@@ -684,21 +894,35 @@ const pickClient = async (c) => {
   )}
 </div>
 
-<div className="max-w-6xl p-6 pt-0 mx-auto space-y-5">
+<div className="px-6 pb-6 space-y-5 print:hidden">
         {/* Details */}
         <div className="p-5 bg-white border border-gray-200 shadow-sm rounded-xl">
           <p className="mb-3 text-xs font-semibold tracking-wide text-gray-400 uppercase">Details</p>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
          <div className="relative" ref={clientRef}>
   <label className={labelCls}>To (Client) <span className="text-red-500">*</span></label>
-  <input
-    value={client}
-       onChange={(e) => { setClient(e.target.value); setClientId(null); setShowClientDrop(true); }}
-    onFocus={() => setShowClientDrop(true)}
-    placeholder="Type or pick a client..."
-    className={inputCls}
-  />
-  {showClientDrop && clientResults.length > 0 && (
+  <div className="relative">
+    <input
+      ref={clientInputRef}
+      value={client}
+      readOnly={!!clientId}
+      onChange={(e) => { setClient(e.target.value); setShowClientDrop(true); }}
+      onFocus={() => { if (!clientId) setShowClientDrop(true); }}
+      placeholder="Type or pick a client..."
+      className={`${inputCls} pr-9`}
+    />
+     {(clientId || savedId) && (
+      <button
+        type="button"
+        onClick={handleChangeClient}
+        title="Change client"
+        className="absolute p-1 text-gray-400 -translate-y-1/2 right-2 top-1/2 hover:text-red-600"
+      >
+        <FaTimes size={12} />
+      </button>
+    )}
+  </div>
+  {showClientDrop && !clientId && clientResults.length > 0 && (
     <div className="absolute left-0 right-0 z-30 mt-1 overflow-y-auto bg-white border border-gray-200 rounded-lg shadow-lg top-full max-h-56">
       {clientResults.map((c) => (
         <button
@@ -746,15 +970,60 @@ const pickClient = async (c) => {
             <p className="text-xs font-semibold tracking-wide text-gray-400 uppercase">
               Documents ({rows.length}/{MAX_ROWS})
             </p>
-            <button
-              onClick={addRow}
-              disabled={rows.length >= MAX_ROWS}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white rounded-md disabled:opacity-40"
-              style={{ background: GREEN }}
-            >
-              <FaPlus size={9} /> Add row
-            </button>
+      
           </div>
+{loadingSoa && (
+  <div className="grid gap-1.5 mb-3 sm:grid-cols-2 lg:grid-cols-3">
+    {Array.from({ length: 3 }, (_, i) => <Sk key={i} className="w-full h-8" />)}
+  </div>
+)}
+{remitSoas.length > 0 && (
+  <div className="p-3 mb-3 border border-gray-200 rounded-md bg-gray-50">
+    <div className="flex items-center justify-between mb-2">
+      <p className="text-xs font-semibold text-gray-600">
+        Select billing (SOA) with payment ({pickedSoas.length}/{remitSoas.length})
+      </p>
+      <div className="flex gap-3 text-xs">
+        <button onClick={() => applyPick(remitSoas.map((s) => s.id))} className="text-blue-600 hover:underline">Select all</button>
+        <button onClick={() => applyPick([])} className="text-gray-500 hover:underline">Clear</button>
+      </div>
+    </div>
+    <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+      {remitSoas.map((s) => (
+        <label key={s.id} className={`flex items-center gap-2 px-2.5 py-1.5 text-xs border rounded cursor-pointer ${pickedSoas.includes(s.id) ? "bg-green-50 border-green-400" : "bg-white border-gray-200"}`}>
+          <input type="checkbox" checked={pickedSoas.includes(s.id)} onChange={() => togglePick(s.id)} />
+          <span className="font-mono">{s.soa_number}</span>
+          <span className="text-gray-400">· {longDate(s.soa_date)} · {s.rows.length} item(s)</span>
+        </label>
+      ))}
+    </div>
+  </div>
+)}
+          {remit.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 mb-3 text-xs rounded-md bg-amber-50 text-amber-800">
+              <span>
+                Gov't Remittances {remitStart + 1}–{Math.min(remitStart + MAX_ROWS, remit.length)} of {remit.length}
+              </span>
+              {remit.length > MAX_ROWS && (
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => changeBatch(remitStart - MAX_ROWS)}
+                    disabled={remitStart === 0}
+                    className="px-2 py-1 bg-white border rounded border-amber-200 disabled:opacity-40"
+                  >
+                    Previous {MAX_ROWS}
+                  </button>
+                  <button
+                    onClick={() => changeBatch(remitStart + MAX_ROWS)}
+                    disabled={remitStart + MAX_ROWS >= remit.length}
+                    className="px-2 py-1 bg-white border rounded border-amber-200 disabled:opacity-40"
+                  >
+                    Next {MAX_ROWS}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="overflow-x-auto">
             <table className="w-full text-sm" style={{ minWidth: 900 }}>
@@ -766,23 +1035,29 @@ const pickClient = async (c) => {
                   <th className="w-16" />
                 </tr>
               </thead>
-              <tbody>
-                {rows.map((r) => (
+          <tbody>
+  {loadingSoa && Array.from({ length: 5 }, (_, i) => (
+    <tr key={`sk-${i}`} className="border-t border-gray-50">
+      {COLS.map((c) => (
+        <td key={c.label} className="p-1"><Sk className="w-full h-8" /></td>
+      ))}
+      <td />
+    </tr>
+  ))}
+  {!loadingSoa && rows.map((r) => (
                   <tr key={r.id} className="border-t border-gray-50">
-                    <td className="p-1"><input className={cellInputCls} value={r.period} onChange={(e) => updateRow(r.id, "period", e.target.value)} /></td>
-                    <td className="p-1">
+<td className="p-1"><input {...lockProps(r)} value={r.period} onChange={(e) => updateRow(r.id, "period", e.target.value)} /></td>   
+              <td className="p-1">
                       <input className={cellInputCls} list="tf-forms" value={r.form} onChange={(e) => updateRow(r.id, "form", e.target.value)} />
                     </td>
-                    <td className="p-1"><input className={cellInputCls} value={r.qty} onChange={(e) => updateRow(r.id, "qty", e.target.value)} placeholder="1" /></td>
-                    <td className="p-1"><input className={cellInputCls} value={r.location} onChange={(e) => updateRow(r.id, "location", e.target.value)} /></td>
-                    <td className="p-1"><input className={cellInputCls} value={r.description} onChange={(e) => updateRow(r.id, "description", e.target.value)} /></td>
+                    <td className="p-1"><input {...lockProps(r)} value={r.qty} onChange={(e) => updateRow(r.id, "qty", e.target.value)} placeholder="1" /></td>
+                    <td className="p-1"><input {...lockProps(r)} value={r.location} onChange={(e) => updateRow(r.id, "location", e.target.value)} /></td>               
+                   <td className="p-1"><input {...lockProps(r)} value={r.description} onChange={(e) => updateRow(r.id, "description", e.target.value)} /></td>
                     <td className="p-1"><input className={cellInputCls} value={r.filing_date} onChange={(e) => updateRow(r.id, "filing_date", e.target.value)} placeholder="N/A" /></td>
-                    <td className="p-1"><input className={cellInputCls} value={r.remarks} onChange={(e) => updateRow(r.id, "remarks", e.target.value)} placeholder="N/A" /></td>
+                   <td className="p-1"><input {...lockProps(r)} value={r.remarks} onChange={(e) => updateRow(r.id, "remarks", e.target.value)} placeholder="N/A" /></td>
                     <td className="p-1">
                       <div className="flex justify-end gap-1">
-                        <button onClick={() => dupRow(r.id)} title="Duplicate row" className="p-1.5 text-gray-400 hover:text-gray-700">
-                          <FaClone size={11} />
-                        </button>
+                    
                         <button onClick={() => removeRow(r.id)} title="Remove row" className="p-1.5 text-gray-400 hover:text-red-600">
                           <FaTrash size={11} />
                         </button>

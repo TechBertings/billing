@@ -12,6 +12,7 @@ const COLUMNS = [
     { key: "month_of_coverage", label: "Month of Coverage", type: "date", sample: "2026-01-01" },
   { key: "status", label: "Status", type: "dropdown" },
   { key: "account", label: "Account", type: "dropdown" },
+  { key: "tagged_user_id", label: "Tagged User", type: "user" },
   { key: "business_registration", label: "Business Registration", type: "dropdown", required: true },
   { key: "line_of_business", label: "Line of Business", type: "dropdown" },
   { key: "first_name", label: "First Name", type: "text", note: "Sole Proprietor only" },
@@ -103,6 +104,7 @@ const getLastCounter = async (year) => {
 // ─── VALIDATE ONE ROW ─────────────────────────────────────────────────────────
 const validateRow = (rec, rowNum, dropdowns) => {
   const errors = [];
+  const warnings = [];
   const data = {};
 
   COLUMNS.forEach((col) => {
@@ -142,6 +144,17 @@ const validateRow = (rec, rowNum, dropdowns) => {
         data[col.key] = match || raw;
         break;
       }
+            case "user": {
+        data[col.key] = null;
+        if (!raw) break;
+        const users = dropdowns.users || [];
+        let matches = users.filter((u) => norm(u.username) === norm(raw));
+        if (matches.length === 0) matches = users.filter((u) => norm(u.full_name) === norm(raw));
+        if (matches.length === 1) data[col.key] = String(matches[0].id);
+        else if (matches.length > 1) warnings.push(`${col.label}: more than one "${raw}", use the username. Will import without a tag`);
+        else warnings.push(`${col.label}: "${raw}" not found. Will import without a tag`);
+        break;
+      }
       default:
         data[col.key] = raw;
     }
@@ -166,7 +179,7 @@ const validateRow = (rec, rowNum, dropdowns) => {
   if (!data.email_address) errors.push("Email Address is required");
   else if (!isValidEmail(data.email_address)) errors.push("Email Address is invalid");
 
-  return { rowNum, data, errors, warnings: [] };
+    return { rowNum, data, errors, warnings };
 };
 
 // ─── COMPONENT ────────────────────────────────────────────────────────────────
@@ -202,7 +215,15 @@ export default function ClientBulkImport({ dropdowns, ddLoading }) {
         if (!data || data.length < pageSize) break;
       }
       const header = COLUMNS.map((c) => c.label);
-      const body = all.map((r) => COLUMNS.map((c) => r[c.key] ?? ""));
+            const userNames = {};
+      (dropdowns.users || []).forEach((u) => {
+        userNames[String(u.id)] = u.full_name || u.username;
+      });
+      const body = all.map((r) =>
+        COLUMNS.map((c) =>
+          c.type === "user" ? userNames[String(r[c.key])] || "" : r[c.key] ?? ""
+        )
+      );
       const ws = XLSX.utils.aoa_to_sheet([header, ...body]);
       ws["!cols"] = header.map((h) => ({ wch: Math.max(h.length + 4, 18) }));
       const wb = XLSX.utils.book_new();
@@ -407,7 +428,7 @@ export default function ClientBulkImport({ dropdowns, ddLoading }) {
             <button
               type="button"
               onClick={exportClients}
-              disabled={exporting}
+                           disabled={exporting || ddLoading}
               className="flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-md border border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-700 transition disabled:opacity-50"
             >
               <FaDownload size={12} /> {exporting ? "Exporting..." : "Export to Excel"}

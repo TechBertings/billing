@@ -19,7 +19,7 @@ import { LOGO_B64 } from "../../logo_b64";
 import { useApprovalPermission } from "../../hooks/approval_permission";
 import { completeActiveTask, getActiveTask } from "../../lib/task_completion";
 import PendingTasks from "../../components/pending_task";
-
+import { buildProtectedSOAPdf } from "../../lib/soa_pdf";
 
 function fmt(n) {
   return Number(n || 0).toLocaleString("en-PH", {
@@ -212,6 +212,7 @@ function buildSOAEmailHTML({
 </head>
 <body style="margin:0;padding:0;background:#f0f0f0;font-family:Arial,'Helvetica Neue',sans-serif;">
 <div style="max-width:780px;margin:24px auto;background:#fff;border-radius:8px;box-shadow:0 4px 24px rgba(0,0,0,0.1);">
+<div style="max-width:780px;margin:12px auto 24px;background:#fff;border-radius:8px;box-shadow:0 4px 24px rgba(0,0,0,0.1);">
   <!-- ── HEADER (synced with preview header div) ── -->
   <table width="100%" cellpadding="0" cellspacing="0" style="border-bottom:3px solid ${green};">
     <tr><td style="padding:20px 24px 16px;">
@@ -551,7 +552,7 @@ export default function CreateBilling({ currentUser }) {
       let query = supabase
         .from("client_profile")
         .select(
-          "id, client_id, business_name, trade_name, first_name, middle_name, last_name, registered_business_address, approval_status, email_address",
+          "id, client_id, business_name, trade_name, first_name, middle_name, last_name, registered_business_address, approval_status, email_address, tin",
         )
         .eq("approval_status", "approved")
         .limit(8);
@@ -648,83 +649,83 @@ export default function CreateBilling({ currentUser }) {
     setAddress(c.registered_business_address || "");
     setClientSearch(getClientPrimaryName(c));
     setShowClientDrop(false);
-      setClientResults([]);
-      setClientLoading(true);
+    setClientResults([]);
+    setClientLoading(true);
     const startedAt = Date.now();
     try {
-    // eslint-disable-line react-hooks/exhaustive-deps
-    // NOTE: classification is pulled straight from this query's own nested
-    // government_agencies → fee_groups.category — NOT from a separately
-    // fetched lookup table. That's what makes it automatic and reliable
-    // regardless of whether fetchAgencies() has finished loading yet.
-    const { data: feeItems, error } = await supabase
-      .from("fee_items")
-      .select(
-        "amount, item_name, agency_id, coa_id, rent_fee_id, chart_of_accounts(code, account_name, billing_mode), government_agencies(name, fee_groups(category)), rent_fees(rf_code, rent_fee_details(*))",
-      )
-      .eq("client_id", c.id)
-      .eq("is_active", true)
-      .eq("chart_of_accounts.is_active", true);
-
-    const taxRows = await fetchTaxRows(c.id);
-
-    if (!error && feeItems && feeItems.length > 0) {
-      const flatRows = [];
-      const scheduleRows = [];
-      feeItems.forEach((fi) => {
-        const code = fi.chart_of_accounts?.code || "";
-        const agencyName = fi.government_agencies?.name || "";
-        const accountName =
-          fi.chart_of_accounts?.account_name || fi.item_name || "";
-        const isSchedule = fi.chart_of_accounts?.billing_mode === "schedule";
-
-        // Skip retainer placeholder row (0 amount) — nasa schedule section na ang retainer fee
-        if (
-          !isSchedule &&
-          agencyName.toUpperCase() === "RETAINER" &&
-          !Number(fi.amount)
+      // eslint-disable-line react-hooks/exhaustive-deps
+      // NOTE: classification is pulled straight from this query's own nested
+      // government_agencies → fee_groups.category — NOT from a separately
+      // fetched lookup table. That's what makes it automatic and reliable
+      // regardless of whether fetchAgencies() has finished loading yet.
+      const { data: feeItems, error } = await supabase
+        .from("fee_items")
+        .select(
+          "amount, item_name, agency_id, coa_id, rent_fee_id, chart_of_accounts(code, account_name, billing_mode), government_agencies(name, fee_groups(category)), rent_fees(rf_code, rent_fee_details(*))",
         )
-          return;
+        .eq("client_id", c.id)
+        .eq("is_active", true)
+        .eq("chart_of_accounts.is_active", true);
 
-        const itemType = classifyCategory(
-          fi.government_agencies?.fee_groups?.category,
-        );
+      const taxRows = await fetchTaxRows(c.id);
 
-        if (isSchedule && fi.rent_fees) {
-          const details = (fi.rent_fees.rent_fee_details || [])
-            .slice()
-            .sort((a, b) => a.year - b.year);
-          scheduleRows.push({
-            account_code: code,
-            agency: agencyName,
-            description: accountName,
-            rf_code: fi.rent_fees.rf_code,
-            details,
-            item_type: itemType,
-          });
+      if (!error && feeItems && feeItems.length > 0) {
+        const flatRows = [];
+        const scheduleRows = [];
+        feeItems.forEach((fi) => {
+          const code = fi.chart_of_accounts?.code || "";
+          const agencyName = fi.government_agencies?.name || "";
+          const accountName =
+            fi.chart_of_accounts?.account_name || fi.item_name || "";
+          const isSchedule = fi.chart_of_accounts?.billing_mode === "schedule";
 
-          // WTAX na ire-remit ng Fortiserv para sa client
-        } else {
-          flatRows.push({
-            id: Date.now() + Math.random(),
-            account_code: code,
-            agency: agencyName,
-            description: accountName,
-            period_covered: "",
-            amount: fi.amount ?? "",
-            item_type: itemType,
-          });
-        }
-      });
+          // Skip retainer placeholder row (0 amount) — nasa schedule section na ang retainer fee
+          if (
+            !isSchedule &&
+            agencyName.toUpperCase() === "RETAINER" &&
+            !Number(fi.amount)
+          )
+            return;
 
-      const allRows = [...flatRows, ...taxRows];
-      setItems(allRows.length ? allRows : [newRow()]);
-      setScheduleAccounts(scheduleRows);
-    } else {
-      setItems(taxRows.length ? taxRows : [newRow()]);
-      setScheduleAccounts([]);
-    }
-      } finally {
+          const itemType = classifyCategory(
+            fi.government_agencies?.fee_groups?.category,
+          );
+
+          if (isSchedule && fi.rent_fees) {
+            const details = (fi.rent_fees.rent_fee_details || [])
+              .slice()
+              .sort((a, b) => a.year - b.year);
+            scheduleRows.push({
+              account_code: code,
+              agency: agencyName,
+              description: accountName,
+              rf_code: fi.rent_fees.rf_code,
+              details,
+              item_type: itemType,
+            });
+
+            // WTAX na ire-remit ng Fortiserv para sa client
+          } else {
+            flatRows.push({
+              id: Date.now() + Math.random(),
+              account_code: code,
+              agency: agencyName,
+              description: accountName,
+              period_covered: "",
+              amount: fi.amount ?? "",
+              item_type: itemType,
+            });
+          }
+        });
+
+        const allRows = [...flatRows, ...taxRows];
+        setItems(allRows.length ? allRows : [newRow()]);
+        setScheduleAccounts(scheduleRows);
+      } else {
+        setItems(taxRows.length ? taxRows : [newRow()]);
+        setScheduleAccounts([]);
+      }
+    } finally {
       const wait = Math.max(0, 400 - (Date.now() - startedAt));
       setTimeout(() => setClientLoading(false), wait);
     }
@@ -1073,7 +1074,11 @@ export default function CreateBilling({ currentUser }) {
       setMessage("SOA submitted for approval.");
       setMessageType("success");
       setSavedBilling(buildSnapshot(filledItems));
-     await completeActiveTask("create_billing", bill.soa_number, bill.client_id);
+      await completeActiveTask(
+        "create_billing",
+        bill.soa_number,
+        bill.client_id,
+      );
 
       // Notify approvers (hindi dapat mag-fail ang submit kahit pumalpak ito)
       try {
@@ -1173,7 +1178,11 @@ export default function CreateBilling({ currentUser }) {
       const bill = await upsertBilling("approved", filledItems);
       setSoaStatus("approved");
       await notifyCreatorApproved(bill);
-      await completeActiveTask("create_billing", bill.soa_number, bill.client_id);
+      await completeActiveTask(
+        "create_billing",
+        bill.soa_number,
+        bill.client_id,
+      );
       // Generate the styled HTML email body
       const htmlBody = buildSOAEmailHTML({
         clientFirstName:
@@ -1195,6 +1204,43 @@ export default function CreateBilling({ currentUser }) {
         preparedBy: bill.created_by_name || userFullName,
         logoBase64,
       });
+
+          const { data: pwRow, error: pwErr } = await supabase
+        .from("client_profile")
+        .select("pdf_password")
+        .eq("id", selectedClient.id)
+        .single();
+      if (pwErr) throw pwErr;
+
+      const customPw = (pwRow?.pdf_password || "").trim();
+      const tinDigits = (selectedClient.tin || "").replace(/\D/g, "");
+      const pdfPassword = customPw || tinDigits || selectedClient.client_id;
+      const passwordHint = customPw
+        ? "enter the password provided to you by our team."
+        : tinDigits
+          ? `enter your TIN, numbers only, no dashes (${tinDigits.length} digits).`
+          : `enter your Client ID exactly as shown: <strong>${selectedClient.client_id}</strong>`;
+      const pdfBase64 = await buildProtectedSOAPdf(htmlBody, pdfPassword);
+
+      const peso = (n) =>
+        Number(n || 0).toLocaleString("en-PH", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
+      const emailBody = `
+<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#333;font-size:14px;line-height:1.6;">
+  <p>Dear ${selectedClient.first_name || getClientPrimaryName(selectedClient)},</p>
+  <p>Please find attached your Statement of Account <strong>${soaNumber}</strong>.</p>
+  <table style="margin:16px 0;font-size:14px;">
+    <tr><td style="padding:2px 16px 2px 0;color:#666;">Total amount due</td><td><strong>₱${peso(totalDue)}</strong></td></tr>
+    <tr><td style="padding:2px 16px 2px 0;color:#666;">Due date</td><td>${new Date(dueDate).toLocaleDateString("en-PH", { year: "numeric", month: "long", day: "numeric" })}</td></tr>
+  </table>
+  <div style="padding:10px 14px;background:#fff8e1;border:1px solid #f0d98a;border-radius:6px;font-size:13px;color:#6b5400;">
+    The attached PDF is password-protected. To open it, ${passwordHint}
+      </div>
+  <p style="margin-top:20px;">For inquiries, contact us at collectionfbmec@gmail.com.</p>
+  <p>Thank you,<br/><strong>Fortiserv Business Management Enterprise, Co.</strong></p>
+</div>`;
 
       const res = await fetch(
         `${process.env.REACT_APP_SUPABASE_URL}/functions/v1/send-soa-email`,
@@ -1219,7 +1265,9 @@ export default function CreateBilling({ currentUser }) {
             items: filledItems,
             notes,
             approvedBy: userFullName,
-            htmlBody, // ← styled SOA HTML for the email body
+            htmlBody: emailBody,
+            pdfBase64,
+            pdfFilename: `${soaNumber}.pdf`,
           }),
         },
       );
@@ -1227,9 +1275,9 @@ export default function CreateBilling({ currentUser }) {
       const result = await res.json();
       if (!res.ok) throw new Error(result.error || "Failed to send email");
       await supabase
-  .from("billing_statements")
-  .update({ emailed_at: new Date().toISOString() })
-  .eq("id", bill.id);
+        .from("billing_statements")
+        .update({ emailed_at: new Date().toISOString() })
+        .eq("id", bill.id);
 
       setMessage(`✅ SOA approved and email sent to ${clientEmail}!`);
       setMessageType("success");
@@ -1264,7 +1312,11 @@ export default function CreateBilling({ currentUser }) {
     try {
       const bill = await upsertBilling("approved", filledItems);
       await notifyCreatorApproved(bill);
-     await completeActiveTask("create_billing", bill.soa_number, bill.client_id);
+      await completeActiveTask(
+        "create_billing",
+        bill.soa_number,
+        bill.client_id,
+      );
       setMessage("SOA approved successfully.");
       setMessageType("success");
     } catch (err) {
@@ -1297,7 +1349,7 @@ export default function CreateBilling({ currentUser }) {
   };
   // ─────────────────────────────────────────────────────────────
   return (
-       <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-gray-50">
       <ShimmerStyle />
 
       {/* HEADER */}
@@ -1327,7 +1379,7 @@ export default function CreateBilling({ currentUser }) {
                 </h1>
                 <StatusBadge status={soaStatus} />
               </div>
-                        {soaNumber === "Generating..." ? (
+              {soaNumber === "Generating..." ? (
                 <Sk className="w-32 h-4 mt-2 !bg-white/20 !bg-none" />
               ) : (
                 <p className="mt-1 font-mono text-sm text-white/60">
@@ -1678,92 +1730,106 @@ export default function CreateBilling({ currentUser }) {
                   <th className="w-10" />
                 </tr>
               </thead>
-                           <tbody className="divide-y divide-gray-50">
-                {clientLoading ? (
-                  Array.from({ length: 5 }, (_, i) => (
-                    <tr key={i}>
-                      <td className="px-3 py-3"><Sk className="w-16 h-5" /></td>
-                      <td className="px-3 py-3"><Sk className="w-full h-5" /></td>
-                      <td className="px-3 py-3"><Sk className="w-full h-5" /></td>
-                      <td className="px-3 py-3"><Sk className="w-full h-5" /></td>
-                      <td className="px-3 py-3"><Sk className="w-20 h-5 ml-auto" /></td>
-                      <td />
-                    </tr>
-                  ))
-                ) : items.map((item) => (
-                  <tr
-                    key={item.id}
-                    className="relative transition group hover:bg-gray-50/50"
-                  >
-                    {/* CODE — disabled, no more truncation */}
-                    <td className="px-3 py-2">
-                      <input
-                        type="text"
-                        value={item.account_code}
-                        readOnly
-                        disabled
-                        placeholder="—"
-                        className="w-full px-2 py-1.5 text-xs border border-transparent rounded bg-gray-50 text-gray-500 cursor-not-allowed whitespace-nowrap"
-                      />
-                    </td>
-
-                    {/* AGENCY — disabled */}
-                    <td className="px-3 py-2">
-                      <select
-                        value={item.agency}
-                        disabled
-                        className="w-full px-2 py-1.5 text-xs border border-transparent rounded bg-gray-50 text-gray-500 cursor-not-allowed"
+              <tbody className="divide-y divide-gray-50">
+                {clientLoading
+                  ? Array.from({ length: 5 }, (_, i) => (
+                      <tr key={i}>
+                        <td className="px-3 py-3">
+                          <Sk className="w-16 h-5" />
+                        </td>
+                        <td className="px-3 py-3">
+                          <Sk className="w-full h-5" />
+                        </td>
+                        <td className="px-3 py-3">
+                          <Sk className="w-full h-5" />
+                        </td>
+                        <td className="px-3 py-3">
+                          <Sk className="w-full h-5" />
+                        </td>
+                        <td className="px-3 py-3">
+                          <Sk className="w-20 h-5 ml-auto" />
+                        </td>
+                        <td />
+                      </tr>
+                    ))
+                  : items.map((item) => (
+                      <tr
+                        key={item.id}
+                        className="relative transition group hover:bg-gray-50/50"
                       >
-                        <option value="">Select agency...</option>
-                        {agencies.map((a) => (
-                          <option key={a.id} value={a.name}>
-                            {a.name}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
+                        {/* CODE — disabled, no more truncation */}
+                        <td className="px-3 py-2">
+                          <input
+                            type="text"
+                            value={item.account_code}
+                            readOnly
+                            disabled
+                            placeholder="—"
+                            className="w-full px-2 py-1.5 text-xs border border-transparent rounded bg-gray-50 text-gray-500 cursor-not-allowed whitespace-nowrap"
+                          />
+                        </td>
 
-                    {/* DESCRIPTION — disabled, no more COA portal trigger */}
-                    <td className="px-3 py-2">
-                      <div className="w-full px-2 py-1.5 text-xs border border-transparent rounded flex items-center justify-between bg-gray-50 text-gray-500 cursor-not-allowed">
-                        <span>{item.description || "—"}</span>
-                      </div>
-                    </td>
+                        {/* AGENCY — disabled */}
+                        <td className="px-3 py-2">
+                          <select
+                            value={item.agency}
+                            disabled
+                            className="w-full px-2 py-1.5 text-xs border border-transparent rounded bg-gray-50 text-gray-500 cursor-not-allowed"
+                          >
+                            <option value="">Select agency...</option>
+                            {agencies.map((a) => (
+                              <option key={a.id} value={a.name}>
+                                {a.name}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
 
-                    {/* PERIOD — the ONLY editable field */}
-                    <td className="px-3 py-2">
-                      <input
-                        type="month"
-                        value={item.period_covered}
-                        onChange={(e) =>
-                          updateItem(item.id, "period_covered", e.target.value)
-                        }
-                        className="w-full px-2 py-1.5 text-xs border border-transparent rounded focus:border-blue-300 focus:outline-none focus:bg-white bg-transparent transition cursor-pointer"
-                      />
-                    </td>
+                        {/* DESCRIPTION — disabled, no more COA portal trigger */}
+                        <td className="px-3 py-2">
+                          <div className="w-full px-2 py-1.5 text-xs border border-transparent rounded flex items-center justify-between bg-gray-50 text-gray-500 cursor-not-allowed">
+                            <span>{item.description || "—"}</span>
+                          </div>
+                        </td>
 
-                    {/* AMOUNT — disabled */}
-                    <td className="px-3 py-2">
-                      <input
-                        type="text"
-value={item.amount === "" ? "" : fmt(item.amount)}
-                        readOnly
-                        disabled
-                        placeholder="0.00"
-                        className="w-full px-2 py-1.5 text-xs text-right border border-transparent rounded bg-gray-50 text-gray-500 cursor-not-allowed font-mono"
-                      />
-                    </td>
+                        {/* PERIOD — the ONLY editable field */}
+                        <td className="px-3 py-2">
+                          <input
+                            type="month"
+                            value={item.period_covered}
+                            onChange={(e) =>
+                              updateItem(
+                                item.id,
+                                "period_covered",
+                                e.target.value,
+                              )
+                            }
+                            className="w-full px-2 py-1.5 text-xs border border-transparent rounded focus:border-blue-300 focus:outline-none focus:bg-white bg-transparent transition cursor-pointer"
+                          />
+                        </td>
 
-                    <td className="px-2 py-2">
-                      <button
-                        onClick={() => removeItem(item.id)}
-                        className="p-1 text-gray-200 transition rounded opacity-0 hover:text-red-400 group-hover:opacity-100"
-                      >
-                        <FaTrash size={10} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                        {/* AMOUNT — disabled */}
+                        <td className="px-3 py-2">
+                          <input
+                            type="text"
+                            value={item.amount === "" ? "" : fmt(item.amount)}
+                            readOnly
+                            disabled
+                            placeholder="0.00"
+                            className="w-full px-2 py-1.5 text-xs text-right border border-transparent rounded bg-gray-50 text-gray-500 cursor-not-allowed font-mono"
+                          />
+                        </td>
+
+                        <td className="px-2 py-2">
+                          <button
+                            onClick={() => removeItem(item.id)}
+                            className="p-1 text-gray-200 transition rounded opacity-0 hover:text-red-400 group-hover:opacity-100"
+                          >
+                            <FaTrash size={10} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
               </tbody>
             </table>
           </div>
@@ -1840,7 +1906,7 @@ value={item.amount === "" ? "" : fmt(item.amount)}
               document.body,
             )}
 
-                    {clientLoading && (
+          {clientLoading && (
             <div className="px-5 py-4 space-y-2 border-t border-gray-100">
               <Sk className="w-56 h-4" />
               <Sk className="w-full h-16 !rounded-lg" />
@@ -1876,7 +1942,7 @@ value={item.amount === "" ? "" : fmt(item.amount)}
                           <th className="px-3 py-1.5 text-right font-semibold">
                             VAT
                           </th>
-                                                 <th className="px-3 py-1.5 text-right font-semibold">
+                          <th className="px-3 py-1.5 text-right font-semibold">
                             WTAX
                           </th>
                           <th className="px-3 py-1.5 text-right font-semibold">
@@ -1900,11 +1966,12 @@ value={item.amount === "" ? "" : fmt(item.amount)}
                             <td className="px-3 py-1.5 font-mono text-right">
                               {fmt(d.vat)}
                             </td>
-                                                      <td className="px-3 py-1.5 font-mono text-right">
+                            <td className="px-3 py-1.5 font-mono text-right">
                               {fmt(d.wtax)}
                             </td>
                             <td className="px-3 py-1.5 font-mono font-bold text-right">
-                              ₱{fmt(
+                              ₱
+                              {fmt(
                                 (Number(d.net_of_vat) || 0) +
                                   (Number(d.vat) || 0) +
                                   (Number(d.wtax) || 0),
@@ -1925,7 +1992,7 @@ value={item.amount === "" ? "" : fmt(item.amount)}
               <div className="space-y-2 w-72">
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-gray-500">Subtotal</span>
-                                    {clientLoading ? (
+                  {clientLoading ? (
                     <Sk className="w-24 h-4" />
                   ) : (
                     <span className="font-mono font-medium text-gray-800">
@@ -1976,7 +2043,7 @@ value={item.amount === "" ? "" : fmt(item.amount)}
                   <span className="font-semibold text-gray-800">
                     Total Amount Due
                   </span>
-                                  {clientLoading ? (
+                  {clientLoading ? (
                     <Sk className="h-6 w-28" />
                   ) : (
                     <span

@@ -38,6 +38,7 @@ import EmployeeInformationReport from './page/Reports/employee_information_repor
 import PermitExpirationReport from './page/Reports/permit_expiration_report';  
 import OperatingExpensesReport from './page/Reports/operating_expenses';
 import JobPosting from './page/JobPosting/job_posting';
+import LogoBackground from "./components/logo.background";
 
 // ── Roles allowed to approve & send SOAs ──
 export const APPROVER_ROLES = ['Admin', 'Manager', 'Supervisor'];
@@ -267,8 +268,9 @@ function App() {
   if (!isLoggedIn && currentPage !== 'login') return <Login onLogin={handleLogin} />;
   if (currentPage === 'login') return <Login onLogin={handleLogin} />;
 
-  return (
-    <div className="min-h-screen bg-gray-50">
+    return (
+    <div className="min-h-screen isolate bg-gray-50">
+      <LogoBackground />
       <Header
         toggleSidebar={toggleSidebar}
         user={currentUser}
@@ -281,7 +283,7 @@ function App() {
         currentPage={currentPage}
         currentUser={currentUser}
       />
-      <main className={`pt-20 pb-8 transition-all duration-300 ${sidebarOpen ? 'ml-72' : 'ml-20'}`}>
+          <main className={`pt-20 pb-8 transition-all duration-300 [&>div]:!bg-transparent ${sidebarOpen ? 'ml-72' : 'ml-20'}`}>
         {renderPage()}
       </main>
     </div>

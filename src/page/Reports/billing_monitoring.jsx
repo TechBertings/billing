@@ -15,7 +15,7 @@ const ymd = (d) => d.toLocaleDateString("en-CA"); // local YYYY-MM-DD
 // approved + lahat ng kasunod na status
 const APPROVED = ["approved", "unpaid", "paid"];
 const BANKS = { bdo: "BDO", chinabank: "Chinabank" };
-const PAGE_SIZE = 25;
+const PAGE_SIZES = [10, 25, 50, 100];
 
 // lampas sa 1000-row limit ng Supabase
 const fetchAll = async (table, columns) => {
@@ -57,7 +57,8 @@ const SOA_FILTERS = {
   notApproved: ["Not approved / not emailed", (s) => !isSent(s)],
   notEmailed: ["Approved, not emailed", (s) => s.isApproved && !s.emailed_at],
   open: ["Uncollected", (s) => s.balance > 0.005],
-  overdue: ["Overdue", (s) => s.overdue],
+   overdue: ["Overdue", (s) => s.overdue],
+  notDue: ["Not yet due", (s) => s.balance > 0.005 && !s.overdue],
 };
 
 const DEPOSIT_FILTERS = {
@@ -121,6 +122,7 @@ export default function BillingReports() {
   const [to, setTo] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -203,7 +205,7 @@ export default function BillingReports() {
 
   useEffect(() => {
     setPage(1);
-  }, [tab, soaFilter, depFilter, from, to, search]);
+  }, [tab, soaFilter, depFilter, from, to, search, pageSize]);
 
   // ── Filtering ──
   const inRange = (d) => (!from || (d && d >= from)) && (!to || (d && d <= to));
@@ -258,7 +260,7 @@ const deposited = collected.filter(DEPOSIT_FILTERS.deposited[1]);
   }
 
   const columns = COLUMNS[tab];
-  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+   const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
   const currentPage = Math.min(page, totalPages);
 
   const filters = tab === "soa" ? SOA_FILTERS : tab === "deposits" ? DEPOSIT_FILTERS : null;
@@ -269,11 +271,12 @@ const deposited = collected.filter(DEPOSIT_FILTERS.deposited[1]);
   }`;
 
   // ── Summary cards (clickable) ──
-  const soaCard = (label, key, field = "due") => {
+  const soaItem = (label, key, field, color) => {
     const list = periodSoas.filter(SOA_FILTERS[key][1]);
     return {
       label,
-      value: peso(sum(list, field)),
+      color,
+      amount: sum(list, field),
       note: `${list.length} SOA`,
       active: tab === "soa" && soaFilter === key,
       onClick: () => {
@@ -282,9 +285,10 @@ const deposited = collected.filter(DEPOSIT_FILTERS.deposited[1]);
       },
     };
   };
-  const depCard = (label, key, list) => ({
+  const depItem = (label, key, list, color) => ({
     label,
-    value: peso(sum(list, "amount")),
+    color,
+    amount: sum(list, "amount"),
     note: `${list.length} receipt(s)`,
     active: tab === "deposits" && depFilter === key,
     onClick: () => {
@@ -293,14 +297,27 @@ const deposited = collected.filter(DEPOSIT_FILTERS.deposited[1]);
     },
   });
   const cards = [
-    soaCard("Total billed", "all", "billed"),
-    soaCard("Approved", "approved", "billed"),
-    soaCard("Not approved", "notApproved", "billed"),
-    soaCard("Uncollected", "open", "balance"),
-    soaCard("Overdue", "overdue", "balance"),
-    depCard("Collected", "all", collected),
-    depCard("Deposited", "deposited", deposited),
-    depCard("Undeposited", "undeposited", undeposited),
+    {
+      total: soaItem("Total billed", "all", "billed"),
+      parts: [
+        soaItem("Approved", "approved", "billed", "bg-blue-500"),
+        soaItem("Not approved", "notApproved", "billed", "bg-orange-400"),
+      ],
+    },
+    {
+      total: soaItem("Uncollected", "open", "balance"),
+      parts: [
+        soaItem("Overdue", "overdue", "balance", "bg-red-500"),
+        soaItem("Not yet due", "notDue", "balance", "bg-amber-400"),
+      ],
+    },
+    {
+      total: depItem("Collected", "all", collected),
+      parts: [
+        depItem("Deposited", "deposited", deposited, "bg-green-500"),
+        depItem("Undeposited", "undeposited", undeposited, "bg-amber-400"),
+      ],
+    },
   ];
 
   // ── Export ──
@@ -412,25 +429,58 @@ const deposited = collected.filter(DEPOSIT_FILTERS.deposited[1]);
         </p>
       )}
 
-      {/* CARDS */}
-      <div className="grid grid-cols-2 gap-3 mb-4 md:grid-cols-4">
-        {cards.map((c) => (
-          <button
-            key={c.label}
-            onClick={c.onClick}
-            className={`p-3 text-left bg-white border rounded-lg ${
-              c.active ? "border-green-600 ring-1 ring-green-600" : "border-slate-200"
-            }`}
-          >
-            <p className="text-xs text-slate-500">{c.label}</p>
-            <p className="font-mono text-lg font-semibold text-slate-800">
-              {loading ? "..." : c.value}
-            </p>
-            <p className="text-[11px] text-slate-400">{loading ? "" : c.note}</p>
-          </button>
+         {/* CARDS */}
+      <div className="grid grid-cols-1 gap-4 mb-5 lg:grid-cols-3">
+        {cards.map(({ total, parts }) => (
+          <div key={total.label} className="p-2 bg-white border shadow-sm rounded-xl border-slate-200">
+            <button
+              onClick={total.onClick}
+              className={`w-full p-3 text-left rounded-lg hover:bg-slate-50 ${
+                total.active ? "bg-green-50 ring-1 ring-green-600" : ""
+              }`}
+            >
+              <div className="flex justify-between text-xs">
+                <span className="font-medium text-slate-500">{total.label}</span>
+                <span className="text-slate-400">{loading ? "" : total.note}</span>
+              </div>
+              <p className="mt-1 text-2xl font-bold tracking-tight tabular-nums text-slate-800">
+                {loading ? "..." : peso(total.amount)}
+              </p>
+            </button>
+
+            <div className="flex h-1.5 mx-3 my-1 overflow-hidden rounded-full bg-slate-100">
+              {!loading &&
+                total.amount > 0 &&
+                parts.map((p) => (
+                  <div key={p.label} className={p.color} style={{ width: `${(p.amount / total.amount) * 100}%` }} />
+                ))}
+            </div>
+
+            <div className="flex items-stretch gap-1 mt-2">
+              {parts.map((p, i) => (
+                <React.Fragment key={p.label}>
+                  {i > 0 && <span className="self-center text-lg text-slate-300">+</span>}
+                  <button
+                    onClick={p.onClick}
+                    className={`flex-1 min-w-0 p-3 text-left rounded-lg hover:bg-slate-50 ${
+                      p.active ? "bg-green-50 ring-1 ring-green-600" : ""
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                      <span className={`w-2 h-2 rounded-full ${p.color}`} />
+                      {p.label}
+                    </div>
+                    <p className="mt-1 text-sm font-semibold tabular-nums text-slate-700">
+                      {loading ? "..." : peso(p.amount)}
+                    </p>
+                    <p className="text-[11px] text-slate-400">{loading ? "\u00a0" : p.note}</p>
+                  </button>
+                </React.Fragment>
+              ))}
+            </div>
+          </div>
         ))}
       </div>
-
       {/* TABS + FILTERS */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
         <div className="flex gap-1 p-1 bg-white border rounded-lg border-slate-200">
@@ -482,7 +532,7 @@ const deposited = collected.filter(DEPOSIT_FILTERS.deposited[1]);
                 <tr
                   key={r.id}
                   className={`border-t border-gray-100 ${
-                    Math.floor(i / PAGE_SIZE) === currentPage - 1 ? "" : "hidden print:table-row"
+                    Math.floor(i / pageSize) === currentPage - 1 ? "" : "hidden print:table-row"
                   }`}
                 >
                   {columns.map(([header, key, type]) => (
@@ -514,15 +564,28 @@ const deposited = collected.filter(DEPOSIT_FILTERS.deposited[1]);
         </table>
       </div>
 
-      {!loading && rows.length > PAGE_SIZE && (
-        <div className="flex items-center justify-end gap-2 mt-3 text-xs text-slate-500">
-          <button onClick={() => setPage(currentPage - 1)} disabled={currentPage === 1} className={btnCls}>
-            Previous
-          </button>
-          <span>Page {currentPage} of {totalPages}</span>
-          <button onClick={() => setPage(currentPage + 1)} disabled={currentPage === totalPages} className={btnCls}>
-            Next
-          </button>
+        {!loading && rows.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 mt-3 text-xs text-slate-500">
+          <div className="flex items-center gap-2">
+            <span>Rows per page</span>
+            <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))} className={inputCls}>
+              {PAGE_SIZES.map((n) => (
+                <option key={n} value={n}>{n}</option>
+              ))}
+            </select>
+            <span>
+              {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, rows.length)} of {rows.length}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button onClick={() => setPage(currentPage - 1)} disabled={currentPage === 1} className={btnCls}>
+              Previous
+            </button>
+            <span>Page {currentPage} of {totalPages}</span>
+            <button onClick={() => setPage(currentPage + 1)} disabled={currentPage === totalPages} className={btnCls}>
+              Next
+            </button>
+          </div>
         </div>
       )}
     </div>

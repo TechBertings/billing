@@ -3,9 +3,10 @@ import {
   Search, Eye, Trash2, FileText, FileSpreadsheet, Filter, X,
   ChevronLeft, ChevronRight,
   ChevronsLeft, ChevronsRight, RefreshCw, Download, Check, AlertTriangle,
-  ArrowDownUp, RotateCcw,
+  ArrowDownUp, RotateCcw, Pencil,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
+import TaggedUsersSelect from '../../components/tagged_users_selects';
 
 /* ── Shared look (same as tax_type / business_registration / etc.) ── */
 const inputCls   = "w-full px-3 py-2 text-sm bg-white border border-gray-200 rounded-md focus:outline-none focus:border-gray-400 focus:ring-1 focus:ring-gray-200";
@@ -82,6 +83,51 @@ const ALL_COLS = [
   // NOTE: the real column in the DB is approval_status (was 'status' before, so exports came out blank)
   { key: 'approval_status',             label: 'Status',              default: true  },
 ];
+
+// ─── EDIT FORM CONFIG ─────────────────────────────────────────────────────────
+// type: text (default) | date | email | account
+const EDIT_SECTIONS = [
+  { title: 'Business Info', fields: [
+    { key: 'business_name', label: 'Business Name' },
+    { key: 'trade_name', label: 'Trade Name' },
+    { key: 'line_of_business', label: 'Line of Business' },
+    { key: 'business_registration', label: 'Business Registration' },
+    { key: 'source_of_income', label: 'Source of Income' },
+    { key: 'account', label: 'Account', type: 'account' },
+    { key: 'date_of_coverage', label: 'Date of Coverage', type: 'date' },
+    { key: 'month_of_coverage', label: 'Month of Coverage', type: 'date' },
+  ]},
+  { title: 'Tax & Registration', fields: [
+    { key: 'tax_type', label: 'Tax Type' },
+    { key: 'tax_payer_classification', label: 'Tax Payer Classification' },
+    { key: 'tin', label: 'TIN' },
+    { key: 'sec_registration_no', label: 'SEC Reg. No.' },
+    { key: 'dti_registration', label: 'DTI Registration' },
+    { key: 'business_registration_numbers', label: 'Biz Reg. Numbers' },
+    { key: 'date_of_incorporation', label: 'Date of Incorporation', type: 'date' },
+    { key: 'date_of_expiration', label: 'Date of Expiration', type: 'date' },
+    { key: 'sss_employer_no', label: 'SSS Employer No.' },
+    { key: 'phic_employer_no', label: 'PHIC Employer No.' },
+    { key: 'hdmf_employer_no', label: 'HDMF Employer No.' },
+  ]},
+  { title: 'Address', fields: [
+    { key: 'registered_business_address', label: 'Registered Business Address', span2: true },
+    { key: 'rdo', label: 'RDO' },
+    { key: 'district', label: 'District' },
+    { key: 'zip_code', label: 'Zip Code' },
+  ]},
+  { title: 'Contact', fields: [
+    { key: 'contact_person', label: 'Contact Person' },
+    { key: 'designation', label: 'Designation' },
+       { key: 'email_address', label: 'Email Address', type: 'email' },
+    { key: 'pdf_password', label: 'SOA PDF Password (blank = TIN)' },
+    { key: 'contact_number', label: 'Contact Number' },
+    { key: 'official_office_contact_number', label: 'Office Contact No.' },
+  ]},
+];
+
+const EDIT_FIELDS = EDIT_SECTIONS.flatMap(s => s.fields);
+const isValidEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((e || '').trim());
 
 // ─── HELPERS ──────────────────────────────────────────────────────────────────
 function fmtDate(d) {
@@ -702,6 +748,10 @@ export default function ClientProfileList() {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize]     = useState(50);
   const [selectedClient, setSelectedClient] = useState(null);
+  const [editing, setEditing]       = useState(null);   // client being edited
+  const [editForm, setEditForm]     = useState({});
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [users, setUsers]           = useState([]);
   const [message, setMessage]       = useState('');
   const [messageType, setMessageType] = useState('');
   const [showExport, setShowExport] = useState(false);
@@ -749,7 +799,15 @@ export default function ClientProfileList() {
     }
   }, []);
 
-  useEffect(() => { fetchClients(); }, [fetchClients]);
+    useEffect(() => { fetchClients(); }, [fetchClients]);
+
+  useEffect(() => {
+    supabase.from('users').select('id, username, full_name').order('full_name')
+      .then(({ data, error }) => {
+        if (error) console.error('load users:', error.message);
+        setUsers(data || []);
+      });
+  }, []);
 
   // Reset to page 1 when filters/sort change
   useEffect(() => { setCurrentPage(1); }, [searchTerm, filterAccount, filterTaxType, filterTaxClass, filterLOB, filterStatus, ageTab, sortVal]);
@@ -769,6 +827,44 @@ const setClientActive = async (c, makeActive) => {
     setSelectedClient(null);
   } catch (err) { setMessage(err.message); setMessageType('error'); }
 };
+  const openEdit = (c) => {
+    const form = {};
+    EDIT_FIELDS.forEach(f => { form[f.key] = c[f.key] ?? ''; });
+    form.tagged_user_ids = (c.tagged_user_ids || []).map(String);
+    setEditForm(form);
+    setEditing(c);
+  };
+
+  const handleSaveEdit = async () => {
+    if (!isValidEmail(editForm.email_address)) {
+      setMessage('Please enter a valid email address.');
+      setMessageType('error');
+      return;
+    }
+    const payload = {};
+    EDIT_FIELDS.forEach(f => {
+      const v = editForm[f.key];
+      payload[f.key] = f.type === 'date' ? (v || null) : (typeof v === 'string' ? v.trim() : v);
+    });
+    payload.tagged_user_ids = (editForm.tagged_user_ids || []).map(String);
+    payload.updated_at = new Date().toISOString();
+
+    setSavingEdit(true);
+    try {
+      const { error } = await supabase.from('client_profile').update(payload).eq('id', editing.id);
+      if (error) throw error;
+      setMessage('Client updated.');
+      setMessageType('success');
+      setClients(p => p.map(c => (c.id === editing.id ? { ...c, ...payload } : c)));
+      setSelectedClient(s => (s && s.id === editing.id ? { ...s, ...payload } : s));
+      setEditing(null);
+    } catch (err) {
+      setMessage(`Error: ${err.message}`);
+      setMessageType('error');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
   // Unique dropdown values from all loaded clients
   const uniq = field => ['all', ...new Set(clients.map(c => c[field]).filter(Boolean))];
 
@@ -965,8 +1061,11 @@ setFilterTaxType('all'); setFilterTaxClass('all'); setFilterLOB('all');  };
 <td className="px-5 py-4 font-mono text-xs text-gray-600 whitespace-nowrap">{c.contact_number || '—'}</td>
                 <td className="sticky right-0 px-5 py-4 bg-white whitespace-nowrap group-hover:bg-gray-50">
   <div className="flex items-center justify-center gap-1">
-        <button onClick={() => setSelectedClient(c)} title="View" className={iconBtn}>
+       <button onClick={() => setSelectedClient(c)} title="View" className={iconBtn}>
       <Eye size={15} />
+    </button>
+    <button onClick={() => openEdit(c)} title="Edit" className={iconBtn}>
+      <Pencil size={15} />
     </button>
     {isInactive(c) ? (
       <button onClick={() => setClientActive(c, true)} title="Reactivate" className={iconBtn}>
@@ -1064,6 +1163,19 @@ setFilterTaxType('all'); setFilterTaxClass('all'); setFilterLOB('all');  };
                 <DField label="Personal Email" value={selectedClient.personal_email_address} span2 />
               </Section>
             )}
+                      <Section title="Tagged Users">
+              <DField
+                label="Users"
+                span2
+                value={(selectedClient.tagged_user_ids || [])
+                  .map(id => {
+                    const u = users.find(x => String(x.id) === String(id));
+                    return u ? (u.full_name || u.username) : null;
+                  })
+                  .filter(Boolean)
+                  .join(', ')}
+              />
+            </Section>
             <Section title="Contact">
               <DField label="Contact Person" value={selectedClient.contact_person} />
               <DField label="Designation" value={selectedClient.designation} />
@@ -1083,13 +1195,74 @@ setFilterTaxType('all'); setFilterTaxClass('all'); setFilterLOB('all');  };
     <button onClick={() => setClientActive(selectedClient, true)} className={btnPrimary}>
       <RotateCcw size={14} /> Reactivate
     </button>
-  ) : (
+   ) : (
     <button onClick={() => setClientActive(selectedClient, false)} className={btnGhost}>
       <Trash2 size={14} /> Deactivate
     </button>
   )}
+  <button onClick={() => { openEdit(selectedClient); setSelectedClient(null); }} className={btnGhost}>
+    <Pencil size={14} /> Edit
+  </button>
   <button onClick={() => setSelectedClient(null)} className={btnGhost}>Close</button>
 </div>
+        </Modal>
+      )}
+
+         {/* ── EDIT MODAL ── */}
+      {editing && (
+        <Modal
+          wide
+          title={`Edit ${editing.business_name || 'Client'}`}
+          subtitle={editing.client_id}
+          onClose={() => !savingEdit && setEditing(null)}
+        >
+          <div className="flex-1 px-6 py-5 overflow-y-auto">
+            {EDIT_SECTIONS.map(sec => (
+              <Section key={sec.title} title={sec.title}>
+                {sec.fields.map(f => (
+                  <div key={f.key} className={f.span2 ? 'col-span-2' : ''}>
+                    <label className={labelCls}>{f.label}{f.type === 'email' ? ' *' : ''}</label>
+                    {f.type === 'account' ? (
+                      <select
+                        value={editForm[f.key] || ''}
+                        onChange={e => setEditForm(p => ({ ...p, [f.key]: e.target.value }))}
+                        className={inputCls}
+                      >
+                        <option value="">— Select —</option>
+                        {ACCOUNT_TABS.filter(a => a !== 'All').map(a => (
+                          <option key={a} value={a}>{a}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type={f.type === 'date' ? 'date' : f.type === 'email' ? 'email' : 'text'}
+                        value={editForm[f.key] || ''}
+                        onChange={e => setEditForm(p => ({ ...p, [f.key]: e.target.value }))}
+                        className={inputCls}
+                      />
+                    )}
+                  </div>
+                ))}
+              </Section>
+            ))}
+
+            <Section title="Tagged Users">
+              <div className="col-span-2">
+                <TaggedUsersSelect
+                  users={users}
+                  value={editForm.tagged_user_ids || []}
+                  onChange={ids => setEditForm(p => ({ ...p, tagged_user_ids: ids }))}
+                />
+              </div>
+            </Section>
+          </div>
+
+          <div className="flex justify-end gap-2 px-6 py-4 border-t border-gray-100 shrink-0">
+            <button onClick={() => setEditing(null)} disabled={savingEdit} className={btnGhost}>Cancel</button>
+            <button onClick={handleSaveEdit} disabled={savingEdit} className={btnPrimary}>
+              <Check size={14} /> {savingEdit ? 'Saving...' : 'Save changes'}
+            </button>
+          </div>
         </Modal>
       )}
 

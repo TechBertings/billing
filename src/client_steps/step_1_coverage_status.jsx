@@ -1,7 +1,8 @@
 import React from "react";
 import { inputCls, selectCls, disabledInputCls, Field } from "./shared_ui";
+import TaggedUsersSelect from "../components/tagged_users_selects";
 
-export default function Step1CoverageStatus({ formData, handleChange, dropdowns, ddLoading }) {
+export default function Step1CoverageStatus({ formData, handleChange, setFormData, dropdowns, ddLoading }) {
   return (
     <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
 
@@ -60,12 +61,20 @@ export default function Step1CoverageStatus({ formData, handleChange, dropdowns,
           disabled={ddLoading}
         >
           <option value="">— Select Status —</option>
-          {dropdowns.status.map((o) => (
+            {dropdowns.status.map((o) => (
             <option key={o.id} value={o.status}>
               {o.status}
             </option>
           ))}
         </select>
+      </Field>
+      <Field label="Tagged Users" span2>
+        <TaggedUsersSelect
+          users={dropdowns.users || []}
+          value={formData.tagged_user_ids || []}
+          onChange={(ids) => setFormData((p) => ({ ...p, tagged_user_ids: ids }))}
+          disabled={ddLoading}
+        />
       </Field>
 
     </div>

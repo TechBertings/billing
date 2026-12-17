@@ -58,11 +58,13 @@ const initialForm = {
   contact_person: "",
   designation: "",
   email_address: "",
+    pdf_password: "",
   contact_number: "",
   official_office_contact_number: "",
   annual_meeting_date: "",
   president_name: "",
   corporate_secretary_name: "",
+  tagged_user_ids: [],
 };
 
 const STEPS = [
@@ -157,35 +159,39 @@ export default function ClientProfile() {
  const [dropdowns, setDropdowns] = useState({
   status: [], business_registration: [], line_of_business: [],
   tax_type: [], source_of_income: [], tax_payer_classification: [],
-  vat_type: [], account: [], 
+    vat_type: [], account: [], users: [],
 });
 
-  // Fetch dropdowns
+   // Fetch dropdowns
   useEffect(() => {
     const fetchDropdowns = async () => {
       setDdLoading(true);
       try {
-    const [stat, br, lob, tt, soi, tpc, vt, acct] = await Promise.all([
-  supabase.from("status").select("id, status").order("id"),
-  supabase.from("business_registration").select("id, business_registration").order("id"),
-  supabase.from("line_of_business").select("id, line_of_business").order("id"),
-  supabase.from("tax_type").select("id, tax_type").order("id"),
-  supabase.from("source_of_income").select("id, source_of_income").order("id"),
-  supabase.from("tax_payer_classification").select("id, tax_payer_classification").order("id"),
-  supabase.from("vat_type").select("id, vat_type").order("id"),
-  supabase.from("account").select("id, account").order("account"),
-]);
-setDropdowns({
-  status: stat.data || [],
-  business_registration: br.data || [],
-  line_of_business: lob.data || [],
-  tax_type: tt.data || [],
-  source_of_income: soi.data || [],
-  tax_payer_classification: tpc.data || [],
-  vat_type: vt.data || [],
-  account: acct.data || [],
+        const [stat, br, lob, tt, soi, tpc, vt, acct, usr] = await Promise.all([
+          supabase.from("status").select("id, status").order("id"),
+          supabase.from("business_registration").select("id, business_registration").order("id"),
+          supabase.from("line_of_business").select("id, line_of_business").order("id"),
+          supabase.from("tax_type").select("id, tax_type").order("id"),
+          supabase.from("source_of_income").select("id, source_of_income").order("id"),
+          supabase.from("tax_payer_classification").select("id, tax_payer_classification").order("id"),
+          supabase.from("vat_type").select("id, vat_type").order("id"),
+          supabase.from("account").select("id, account").order("account"),
+          supabase.from("users").select("id, username, full_name").order("full_name"),
+        ]);
 
-});
+        if (usr.error) console.error("Users fetch error:", usr.error.message);
+
+        setDropdowns({
+          status: stat.data || [],
+          business_registration: br.data || [],
+          line_of_business: lob.data || [],
+          tax_type: tt.data || [],
+          source_of_income: soi.data || [],
+          tax_payer_classification: tpc.data || [],
+          vat_type: vt.data || [],
+          account: acct.data || [],
+          users: usr.data || [],
+        });
       } catch (err) {
         console.error(err);
       } finally {
@@ -386,13 +392,15 @@ const goToStep = (target) => {
         contact_person: formData.contact_person,
         designation: formData.designation,
         email_address: formData.email_address,
+        pdf_password: formData.pdf_password.trim() || null,
         contact_number: formData.contact_number,
         official_office_contact_number: formData.official_office_contact_number,
         annual_meeting_date: formData.annual_meeting_date || null,
         president_name: formData.president_name,
         corporate_secretary_name: formData.corporate_secretary_name,
         approval_status: "pending",
-        account: formData.account || null,
+             account: formData.account || null,
+        tagged_user_ids: formData.tagged_user_ids || [],
       }]);
 
       if (error) throw error;
@@ -410,12 +418,11 @@ const goToStep = (target) => {
   // ─── RENDER STEP ────────────────────────────────────────────────────────────
   const renderStep = () => {
     switch (step) {
-      case 1: return <Step1CoverageStatus formData={formData} handleChange={handleChange} dropdowns={dropdowns} ddLoading={ddLoading} />;
-      case 2: return <Step2BusinessInfo   formData={formData} handleChange={handleChange} dropdowns={dropdowns} ddLoading={ddLoading} />;
+      case 1: return <Step1CoverageStatus formData={formData} handleChange={handleChange} setFormData={setFormData} dropdowns={dropdowns} ddLoading={ddLoading} />;      case 2: return <Step2BusinessInfo   formData={formData} handleChange={handleChange} dropdowns={dropdowns} ddLoading={ddLoading} />;
       case 3: return <Step3TaxRegistration formData={formData} handleChange={handleChange} />;
       case 4: return <Step4AddressLocation formData={formData} handleChange={handleChange} setFormData={setFormData} mapInput={mapInput} setMapInput={setMapInput} mapQuery={mapQuery} setMapQuery={setMapQuery} />;
       case 5: return <Step5OwnerDetails   formData={formData} handleChange={handleChange} setFormData={setFormData} />;    
-        case 6: return <Step6ContactInfo    formData={formData} handleChange={handleChange} />;
+      case 6: return <Step6ContactInfo    formData={formData} handleChange={handleChange} />;
       default: return null;
     }
   };
@@ -502,8 +509,24 @@ const goToStep = (target) => {
                     {message}
                   </div>
                 )}
-
                 {renderStep()}
+
+                {step === 6 && (
+                  <div className="max-w-sm mt-6">
+                    <label className="block mb-1 text-xs font-medium text-slate-500">
+                      SOA PDF Password
+                    </label>
+                    <input
+                      type="text"
+                      name="pdf_password"
+                      value={formData.pdf_password}
+                      onChange={handleChange}
+                      placeholder="Blank = TIN ng client"
+                      autoComplete="off"
+                      className="w-full px-3 py-2 text-sm border rounded-md border-slate-200 focus:outline-none focus:border-teal-600"
+                    />
+                  </div>
+                )}
 
                 {/* Navigation */}
                 <div className="flex gap-4 pt-6 mt-10 border-t border-slate-100">
